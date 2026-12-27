@@ -2,6 +2,49 @@ use super::*;
 use fields::{phone_key, valid_email};
 
 #[test]
+fn withhold_disputed_emails_and_retain_the_source() {
+    let text = vec!["Email: case10@example.org".to_owned()];
+    assert!(!fields::email_disagreement(
+        &text,
+        &["CASE10@example.org".into()]
+    ));
+    assert!(fields::email_disagreement(
+        &text,
+        &["case1O@example.org".into()]
+    ));
+    assert!(fields::email_disagreement(&text, &[]));
+    for lines in [
+        text,
+        vec!["first@example.org".into(), "other@example.org".into()],
+        vec!["invalid@@example.org".into()],
+    ] {
+        let scan = lines[0].starts_with("Email:");
+        let f = suggest(&[PageData {
+            lines,
+            ocr: scan,
+            uncertain_email: scan,
+            ..Default::default()
+        }]);
+        assert!(f[1].ambiguous && f[1].value.is_empty());
+        assert_eq!(f[1].sources[0], (0, 0));
+    }
+    let legacy: PageData =
+        serde_json::from_str(r#"{"lines":["case10@example.org"],"width":0,"height":0,"ocr":true}"#)
+            .unwrap();
+    assert!(!legacy.uncertain_email);
+}
+
+#[test]
+fn regional_locations_and_bilingual_sections() {
+    let doc = "Luz dela Cruz\nContact\nLibertad, Antique\nEducational Attainment\nBS Nursing\nPagsasanay\nCommunity Health";
+    let f = suggest(&extract("txt", doc.as_bytes(), false).unwrap());
+    assert_eq!(f[0].value, "Luz dela Cruz");
+    assert_eq!(f[3].value, "Libertad, Antique");
+    assert_eq!(f[5].value, "BS Nursing");
+    assert_eq!(f[8].value, "Community Health");
+}
+
+#[test]
 fn phone_validation_and_evidence() {
     for good in [
         "09171234567",

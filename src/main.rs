@@ -1,4 +1,4 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(any(test, debug_assertions)), windows_subsystem = "windows")]
 
 mod directory;
 mod exchange;
@@ -74,6 +74,7 @@ struct TugmaPh {
     hiring: hiring::Hiring,
     schedule: meetings::Schedule,
     reports: reports::Reports,
+    recovery: views::Recovery,
     last_page: Option<Page>,
     confirm_exit: bool,
     closing: bool,
@@ -96,7 +97,10 @@ fn main() -> eframe::Result {
             Parser | Applicants | Jobs | Pipeline | Overview | Interviews | Reports
         ) {
             app.review.preview(&mut app.directory, app.page);
-            app.hiring.preview(&mut app.directory);
+            app.hiring.preview(
+                &mut app.directory,
+                std::env::var_os("TUGMAPH_SCREENING").is_some(),
+            );
             app.schedule.preview(&mut app.directory);
             if let Ok(mode) = std::env::var("TUGMAPH_FORM") {
                 match mode.as_str() {
@@ -261,11 +265,18 @@ impl TugmaPh {
                         }
                     }
                     Pipeline => {
-                        if let Some(key) = self.hiring.pipeline(ui, r, &mut self.directory)
-                            && !self.review.busy()
+                        if let Some((key, position)) =
+                            self.hiring.pipeline(ui, r, &mut self.directory)
                         {
-                            self.page = Parser;
-                            self.review.open(key);
+                            if self.review.busy() {
+                                self.hiring.error = Some(
+                                    "Finish the current résumé task before opening another source.",
+                                );
+                            } else {
+                                self.hiring.error = None;
+                                self.page = Parser;
+                                self.review.open_at(key, position);
+                            }
                         }
                     }
                     Interviews => self.schedule.show(ui, r, &mut self.directory, &self.hiring),
@@ -275,7 +286,12 @@ impl TugmaPh {
                             self.page = Applicants;
                         }
                     }
-                    Settings => views::settings(ui.painter(), r),
+                    Settings => {
+                        let busy = self.review.busy()
+                            || self.review.edited()
+                            || PAGES.iter().any(|p| self.editing(*p));
+                        self.recovery.show(ui, r, &mut self.directory, busy);
+                    }
                 }
             });
     }

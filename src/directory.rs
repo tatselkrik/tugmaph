@@ -89,7 +89,7 @@ impl Directory {
                 &p,
                 x + 24.,
                 y + 106.,
-                "This deletes the profile, résumé copy and application history. The original file stays unchanged.",
+                "Deletes this profile, résumé and hiring history. Originals, backups and exports stay unchanged.",
                 14.,
                 BODY,
             );

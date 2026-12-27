@@ -32,7 +32,7 @@ fn stream(bytes: &[u8]) -> WinResult<InMemoryRandomAccessStream> {
     Ok(s)
 }
 
-fn decode(input: &InMemoryRandomAccessStream) -> WinResult<SoftwareBitmap> {
+fn decode(input: &InMemoryRandomAccessStream, alternate: bool) -> WinResult<SoftwareBitmap> {
     input.Seek(0)?;
     let d = BitmapDecoder::CreateAsync(input)?.join()?;
     let (w, h) = (d.PixelWidth()?, d.PixelHeight()?);
@@ -43,7 +43,12 @@ fn decode(input: &InMemoryRandomAccessStream) -> WinResult<SoftwareBitmap> {
     }
     // Give small phone screenshots more pixels for OCR, within the existing cap.
     let edge = w.max(h) as f64;
-    let scale = (edge.clamp(1500., 2000.) / edge).min(2.);
+    let target = if alternate {
+        1500.
+    } else {
+        edge.clamp(1950., 2000.)
+    };
+    let scale = (target / edge).min(if alternate { 1.6 } else { 2. });
     let transform = BitmapTransform::new()?;
     transform.SetScaledWidth((w as f64 * scale).max(1.) as u32)?;
     transform.SetScaledHeight((h as f64 * scale).max(1.) as u32)?;
@@ -90,12 +95,26 @@ fn recognize(bitmap: &SoftwareBitmap) -> WinResult<Vec<String>> {
     Ok(layout.lines())
 }
 
-fn page(bitmap: SoftwareBitmap, lines: Vec<String>, ocr: bool) -> ReadResult<PageData> {
+fn page(
+    bitmap: SoftwareBitmap,
+    lines: Vec<String>,
+    ocr: bool,
+    input: &InMemoryRandomAccessStream,
+) -> ReadResult<PageData> {
     let lines = if ocr {
         recognize(&bitmap).map_err(|_| OCR)?
     } else {
         lines
     };
+    // Never merge alternate text into the evidence or guess a character.
+    // Only use the second scale to withhold conflicting OCR email suggestions.
+    let uncertain_email = ocr
+        && lines.iter().any(|line| line.contains('@'))
+        && decode(input, true)
+            .and_then(|other| recognize(&other))
+            .map_or(true, |other| {
+                super::fields::email_disagreement(&lines, &other)
+            });
     let width = bitmap.PixelWidth().map_err(|_| INVALID)? as u32;
     let height = bitmap.PixelHeight().map_err(|_| INVALID)? as u32;
     if !(1..=2001).contains(&width) || !(1..=2001).contains(&height) {
@@ -123,16 +142,16 @@ fn page(bitmap: SoftwareBitmap, lines: Vec<String>, ocr: bool) -> ReadResult<Pag
         height,
         rgba,
         ocr,
+        uncertain_email,
     })
 }
 pub(super) fn image(bytes: &[u8]) -> ReadResult<PageData> {
     let _apt = Apartment::open()?;
-    let bitmap = stream(bytes)
-        .and_then(|s| decode(&s))
-        .map_err(|_| INVALID)?;
-    page(bitmap, vec![], true)
+    let input = stream(bytes).map_err(|_| INVALID)?;
+    let bitmap = decode(&input, false).map_err(|_| INVALID)?;
+    page(bitmap, vec![], true, &input)
 }
-fn render(doc: &PdfDocument, i: u32) -> WinResult<SoftwareBitmap> {
+fn render(doc: &PdfDocument, i: u32) -> WinResult<InMemoryRandomAccessStream> {
     let p = doc.GetPage(i)?;
     let size = p.Size()?;
     let opts = PdfPageRenderOptions::new()?;
@@ -142,9 +161,7 @@ fn render(doc: &PdfDocument, i: u32) -> WinResult<SoftwareBitmap> {
     let s = InMemoryRandomAccessStream::new()?;
     p.RenderWithOptionsToStreamAsync(&s, &opts)?.join()?;
     p.Close()?;
-    let result = decode(&s);
-    s.Close()?;
-    result
+    Ok(s)
 }
 pub(super) fn pdf(bytes: &[u8], force_ocr: bool) -> ReadResult<Vec<PageData>> {
     let _apt = Apartment::open()?;
@@ -168,7 +185,8 @@ pub(super) fn pdf(bytes: &[u8], force_ocr: bool) -> ReadResult<Vec<PageData>> {
     };
     let mut pages = Vec::new();
     for i in 0..count {
-        let bitmap = render(&native, i).map_err(|_| INVALID)?;
+        let input = render(&native, i).map_err(|_| INVALID)?;
+        let bitmap = decode(&input, false).map_err(|_| INVALID)?;
         let lines = text
             .as_ref()
             .and_then(|doc| {
@@ -187,7 +205,8 @@ pub(super) fn pdf(bytes: &[u8], force_ocr: bool) -> ReadResult<Vec<PageData>> {
             .filter(|c| c.is_alphanumeric())
             .count();
         let weak = force_ocr || chars < 32 || lines.iter().any(|s| s.contains('\u{fffd}'));
-        pages.push(page(bitmap, lines, weak)?);
+        pages.push(page(bitmap, lines, weak, &input)?);
+        input.Close().map_err(|_| INVALID)?;
     }
     drop(native);
     s.Close().map_err(|_| INVALID)?;

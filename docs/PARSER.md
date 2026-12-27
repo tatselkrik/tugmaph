@@ -57,6 +57,36 @@ cargo test --release --locked --offline --lib mobile_scans -- --ignored --nocapt
 
 Only complete supported Philippine phone patterns count in the form. One digit, embedded letters or conflicting numbers require correction or omission. The reader preserves uncertain source lines and does not substitute digits for letters. Saving an OCR review or a flagged phone requires a second confirmation tied to the reviewed values. Syntax checks cannot establish who owns a number or whether it works.
 
+## Matched layout benchmark
+
+Run `cargo test --release --locked --offline --lib matched_profiles -- --ignored --nocapture` on Windows with English OCR. The test writes aggregate counts to `work/benchmark/scores.csv`. Fields 0–8 follow the profile order listed above. It does not read an applicant folder.
+
+The 100 synthetic profiles combine ten job types, five experience periods, English and Filipino headings, short and compound names, regional locations and one or two positions. Each profile appears in a plain text file, a single-column PDF, two colorful PDFs with the sidebar on opposite sides and one compressed JPEG of a sidebar layout. JPEGs alternate sides and use two output heights. There are 500 representations of 100 profiles. The positioned PDFs simulate design-editor output. They are not actual exports from a particular design tool.
+
+A complete profile requires an exact match across all nine fields, including the 25 profiles without training. Only phone punctuation is ignored. The baseline used the previous reader on these same examples. This is a development regression set, not an independent validation sample.
+
+| Representation | Complete before | Complete after |
+| --- | ---: | ---: |
+| UTF-8 text | 45 | 100 |
+| Plain PDF | 45 | 100 |
+| Left sidebar PDF | 45 | 100 |
+| Right sidebar PDF | 45 | 100 |
+| JPEG with Windows OCR | 39 | 84 |
+
+| JPEG field | Exact | Omitted | Different | Correctly absent |
+| --- | ---: | ---: | ---: | ---: |
+| Name | 98 | 2 | 0 | 0 |
+| Email | 93 | 7 | 0 | 0 |
+| Phone | 100 | 0 | 0 | 0 |
+| Location | 93 | 2 | 5 | 0 |
+| Work experience | 100 | 0 | 0 | 0 |
+| Education | 100 | 0 | 0 | 0 |
+| Skills | 100 | 0 | 0 | 0 |
+| Languages | 100 | 0 | 0 | 0 |
+| Training | 75 | 0 | 0 | 25 |
+
+The baseline produced four wrong JPEG email suggestions. A second OCR pass at a different scale now checks pages containing an @ sign. If the email sets disagree, the app retains the original evidence and withholds the suggestion. Both readings can make the same mistake. Five location suggestions still differed from their labels. The OCR test flags incorrect contact suggestions and fewer than 75 complete JPEG profiles for investigation. This local threshold is not a production guarantee. Results may vary with recognition language and Windows version.
+
 ## Operational limits
 
 - Maximum input size of 16 MiB, eight PDF pages, 40 million decoded source pixels per image, 4,000 output lines, 8,192 bytes per line and 160,000 bytes of normalized text. DOCX allows up to 512 entries and 4 MiB of selected XML.

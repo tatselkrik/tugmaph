@@ -56,6 +56,18 @@ impl Store {
         if checks.results.iter().any(|s| *s > 2) {
             return Err(DB);
         }
+        let blob:Vec<u8> = self.0.query_row("SELECT j.details FROM applications a JOIN jobs j ON j.id=a.job WHERE a.id=? AND j.revision=?", params![k.id,checks.job_revision],|r|r.get(0)).map_err(|_|CHANGED)?;
+        let job: Opening = serde_json::from_slice(&protect(&blob, false)?).map_err(|_| DB)?;
+        if checks.results.is_empty()
+            || checks.results.len()
+                != job
+                    .requirements
+                    .lines()
+                    .filter(|s| !s.trim().is_empty())
+                    .count()
+        {
+            return Err(CHANGED);
+        }
         let data = protect(&serde_json::to_vec(checks).map_err(|_| DB)?, true)?;
         let changed = self
             .0
@@ -116,6 +128,14 @@ impl Store {
                 > 60
         {
             return Err("Enter a title and check the length of the job details.");
+        }
+        for line in job.requirements.lines() {
+            if let Some(choices) = line.trim().strip_prefix("Any:") {
+                let mut parts = choices.split('|');
+                if !(2..=8).contains(&parts.clone().count()) || parts.any(|p| p.trim().is_empty()) {
+                    return Err("After Any: enter 2 to 8 phrases separated by |.");
+                }
+            }
         }
         let data = protect(&serde_json::to_vec(job).map_err(|_| DB)?, true)?;
         if let Some(k) = key {

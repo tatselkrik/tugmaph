@@ -1,5 +1,104 @@
 use super::*;
 #[test]
+fn protected_backup_round_trip_with_archives_history_and_conflicts() {
+    let scratch = std::env::temp_dir().join(format!(
+        "tugmaph-recovery-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&scratch).unwrap();
+    let path = scratch.join("Résumé test.tugmabak");
+    let mut db = Store::open(Path::new(":memory:")).unwrap();
+    assert!(db.backup(&path).is_err());
+    assert!(!path.exists());
+    let (source, pages, profile) = fixture();
+    let k = db.save(None, &profile, &source, &pages, false).unwrap();
+    let job = Opening {
+        title: "Finance".into(),
+        requirements: "Payroll".into(),
+        ..Default::default()
+    };
+    let j = db.save_job(None, &job, false).unwrap();
+    let id = db.apply(j, k.id).unwrap();
+    db.save_checks(
+        db.applications().unwrap()[0].key,
+        &Checks {
+            profile_revision: 1,
+            job_revision: 1,
+            results: vec![2],
+        },
+    )
+    .unwrap();
+    db.move_stage(db.applications().unwrap()[0].key, 2).unwrap();
+    let mut interview = Record {
+        application: id,
+        ..Default::default()
+    };
+    interview.data.date = "2028-01-20".into();
+    interview.data.time = "10:00".into();
+    db.save_record(&interview).unwrap();
+    interview.offer = true;
+    interview.data.terms = "Fictional terms".into();
+    db.save_record(&interview).unwrap();
+    let another = db.save(None, &profile, &source, &pages, true).unwrap();
+    let other = db.apply(j, another.id).unwrap();
+    db.archive(k, true).unwrap();
+    assert_eq!(db.backup(&path).unwrap(), [2, 1, 2, 3, 2]);
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(
+        !bytes
+            .windows(source.bytes().len())
+            .any(|s| s == source.bytes())
+    );
+    let backup = Backup::read(&path).unwrap();
+    assert!(db.backup(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(db.restore(&backup).is_err());
+    let db_path = scratch.join("fictional.sqlite3");
+    let mut recovered = Store::open(&db_path).unwrap();
+    assert!(recovered.unused().unwrap());
+    recovered.restore(&backup).unwrap();
+    drop(recovered);
+    let recovered = Store::open(&db_path).unwrap();
+    assert_eq!(recovered.jobs().unwrap()[0].details, job);
+    assert_eq!(recovered.list().unwrap().len(), 2);
+    assert!(recovered.records().unwrap().is_empty());
+    assert!(recovered.checks(other).unwrap().is_none());
+    let archived = recovered
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.archived)
+        .unwrap();
+    recovered.archive(archived.key, false).unwrap();
+    let key = recovered
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.key.id == k.id)
+        .unwrap()
+        .key;
+    assert_eq!(recovered.load(key).unwrap().source.bytes(), source.bytes());
+    assert_eq!(recovered.evidence(key).unwrap()[0].lines, pages[0].lines);
+    assert_eq!(recovered.records().unwrap().len(), 2);
+    assert_eq!(recovered.history(id).unwrap(), db.history(id).unwrap());
+    assert_eq!(recovered.checks(id).unwrap().unwrap().results, [2]);
+    drop(recovered);
+    let mut changed = bytes.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    for bad in [&bytes[..5], &bytes[..bytes.len() - 1], changed.as_slice()] {
+        std::fs::write(&path, bad).unwrap();
+        assert!(Backup::read(&path).is_err());
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(db_path).unwrap();
+    std::fs::remove_dir(scratch).unwrap();
+}
+
+#[test]
 fn schedule_evaluate_and_record_offer() {
     let mut db = Store::open(Path::new(":memory:")).unwrap();
     let (source, pages, profile) = fixture();
@@ -81,6 +180,19 @@ fn review_is_human_recorded_versioned_and_never_moves_stages() {
         job_revision: 1,
         results: vec![1, 2],
     };
+    for results in [vec![], vec![1], vec![1, 1, 1], vec![0, 3]] {
+        assert!(
+            db.save_checks(
+                a,
+                &Checks {
+                    results,
+                    ..review.clone()
+                }
+            )
+            .is_err()
+        );
+    }
+    assert!(db.checks(id).unwrap().is_none());
     db.save_checks(a, &review).unwrap();
     assert_eq!(db.checks(id).unwrap().unwrap().results, [1, 2]);
     assert!(db.save_checks(a, &review).is_err());

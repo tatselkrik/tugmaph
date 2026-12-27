@@ -3,6 +3,8 @@ use crate::parser::{
     fields::{Field, phone_key, valid_email},
 };
 use rusqlite::{Connection, params};
+mod backup;
+pub use backup::Backup;
 mod hiring;
 mod records;
 pub use hiring::*;
@@ -188,6 +190,17 @@ impl Store {
             });
         }
         Ok(entries)
+    }
+    pub fn evidence(&self, key: Key) -> Result<Vec<PageData>> {
+        let text: Vec<u8> = self
+            .0
+            .query_row(
+                "SELECT evidence FROM applicants WHERE id=? AND revision=? AND archived=0",
+                params![key.id, key.revision],
+                |r| r.get(0),
+            )
+            .map_err(|_| CONFLICT)?;
+        serde_json::from_slice(&protect(&text, false)?).map_err(|_| DB)
     }
     pub fn load(&self, key: Key) -> Result<Saved> {
         let (profile,text,bytes):(Vec<u8>,Vec<u8>,Vec<u8>)=self.0.query_row("SELECT profile,evidence,document FROM applicants WHERE id=? AND revision=? AND archived=0",params![key.id,key.revision],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|_|CONFLICT)?;

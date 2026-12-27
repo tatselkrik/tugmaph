@@ -12,6 +12,7 @@ pub struct Schedule {
     past: bool,
     rows: Vec<Record>,
     draft: Option<Record>,
+    exported: Option<exchange::OfferExport>,
     error: Option<&'static str>,
     generation: u64,
 }
@@ -56,6 +57,11 @@ impl Schedule {
         }
     }
     pub fn show(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory, h: &Hiring) {
+        if let Some(exported) = self.exported.as_mut()
+            && exported.show(ui.ctx())
+        {
+            self.exported = None;
+        }
         let (x, y, w) = (r.left(), r.top(), r.width());
         let p = ui.painter().clone();
         if let Some(msg) = h.error.or(self.error) {
@@ -188,10 +194,11 @@ impl Schedule {
                 )
             {
                 self.error = match exchange::export_terms(&rec.data.terms) {
-                    Ok(true) => Some(
-                        "DOCX saved. Open it in ComplyPH. Save the offer separately to keep your edits.",
-                    ),
-                    Ok(false) => None,
+                    Ok(export) => {
+                        self.exported = export;
+                        ui.ctx().request_repaint();
+                        None
+                    }
                     Err(e) => Some(e),
                 }
             }

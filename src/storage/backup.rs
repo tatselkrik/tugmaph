@@ -1,0 +1,273 @@
+//! A protected snapshot contains values in a fixed order, never SQL or database pages.
+
+use super::*;
+use rusqlite::{TransactionBehavior, params_from_iter, types::ValueRef};
+use std::{
+    fs::File,
+    io::{Read, Write},
+};
+
+const MAGIC: &[u8] = b"TugmaPH\0backup\x01";
+const MAX: usize = 128 * 1024 * 1024;
+const INVALID: &str = "This backup is incomplete, damaged or incompatible.";
+const BIG: &str = "Backup exceeds 128 MiB. Keep a closed copy of the database instead.";
+const USED: &str = "Restore needs a new workspace. Your saved records have been kept.";
+const FILE: &str = "Choose a readable .tugmabak file from this computer.";
+// Table, ordered columns, number of leading integers. Remaining columns
+// are Windows-protected blobs, with NULL allowed only for an absent review.
+const TABLES: [(&str, &str, usize); 5] = [
+    (
+        "applicants",
+        "id,revision,archived,updated,profile,evidence,document",
+        4,
+    ),
+    ("jobs", "id,revision,closed,created,details", 4),
+    (
+        "applications",
+        "id,job,applicant,stage,revision,applied,review",
+        6,
+    ),
+    ("transitions", "id,application,stage,changed", 4),
+    ("records", "id,revision,application,offer,details", 4),
+];
+
+pub struct Backup {
+    snapshot: Vec<u8>,
+    pub counts: [usize; 5],
+}
+
+fn take<'a>(input: &mut &'a [u8], len: usize) -> Result<&'a [u8]> {
+    input.split_off(..len).ok_or(INVALID)
+}
+fn number(input: &mut &[u8]) -> Result<i64> {
+    Ok(i64::from_le_bytes(
+        take(input, 8)?.try_into().map_err(|_| INVALID)?,
+    ))
+}
+
+fn validate(table: &str, row: &[ValueRef<'_>]) -> Result<()> {
+    let data = |index: usize| protect(row[index].as_blob().map_err(|_| INVALID)?, false);
+    match table {
+        "applicants" => {
+            let p: Profile = serde_json::from_slice(&data(4)?).map_err(|_| INVALID)?;
+            let pages: Vec<PageData> = serde_json::from_slice(&data(5)?).map_err(|_| INVALID)?;
+            if pages.is_empty() || pages.len() > 8 {
+                return Err(INVALID);
+            }
+            Source::from_saved(p.ext, data(6)?).map_err(|_| INVALID)?;
+        }
+        "jobs" => {
+            let job: Opening = serde_json::from_slice(&data(4)?).map_err(|_| INVALID)?;
+            if job.mode >= MODES.len() {
+                return Err(INVALID);
+            }
+        }
+        "applications" if row[6] != ValueRef::Null => {
+            let review: Checks = serde_json::from_slice(&data(6)?).map_err(|_| INVALID)?;
+            if review.results.iter().any(|&s| s > 2) {
+                return Err(INVALID);
+            }
+        }
+        "records" => {
+            let details: Details = serde_json::from_slice(&data(4)?).map_err(|_| INVALID)?;
+            let states = if row[3] == ValueRef::Integer(1) {
+                OFFER_STATES.len()
+            } else {
+                MEETING_STATES.len()
+            };
+            if details.state >= states || details.channel >= CHANNELS.len() {
+                return Err(INVALID);
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+impl Store {
+    fn snapshot(&mut self) -> Result<Vec<u8>> {
+        let tx = self.0.transaction().map_err(|_| DB)?;
+        let mut out = MAGIC.to_vec();
+        if tx
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .map_err(|_| DB)?
+            != 4
+        {
+            return Err(INVALID);
+        }
+        for (name, cols, _) in TABLES {
+            let mut stmt = tx
+                .prepare(&format!("SELECT {cols} FROM {name} ORDER BY id"))
+                .map_err(|_| DB)?;
+            let count = stmt.column_count();
+            let mut rows = stmt.query([]).map_err(|_| DB)?;
+            while let Some(row) = rows.next().map_err(|_| DB)? {
+                if out.len() + 8 * count > MAX {
+                    return Err(BIG);
+                }
+                for i in 0..count {
+                    match row.get_ref(i).map_err(|_| DB)? {
+                        ValueRef::Integer(n) => out.extend(n.to_le_bytes()),
+                        ValueRef::Blob(b) => {
+                            if out.len() + 8 * count + b.len() > MAX {
+                                return Err(BIG);
+                            }
+                            out.extend((b.len() as i64).to_le_bytes());
+                            out.extend(b);
+                        }
+                        ValueRef::Null => out.extend(0i64.to_le_bytes()),
+                        _ => return Err(INVALID),
+                    }
+                }
+            }
+            // ID zero terminates a table. SQLite AUTOINCREMENT assigns positive IDs.
+            out.extend(0i64.to_le_bytes());
+        }
+        tx.commit().map_err(|_| DB)?;
+        Ok(out)
+    }
+    pub fn backup(&mut self, path: &Path) -> Result<[usize; 5]> {
+        check_path(path)?;
+        let snapshot = self.snapshot()?;
+        let encrypted = protect(&snapshot, true)?;
+        drop(snapshot);
+        if encrypted.len() + 8 + MAGIC.len() > MAX {
+            return Err(BIG);
+        }
+        let counts = Backup::verify(&encrypted)?.counts;
+        let mut file =
+            File::create_new(path).map_err(|_| "Choose a new backup name in a writable folder.")?;
+        file.write_all(MAGIC)
+            .and_then(|_| file.write_all(&(encrypted.len() as i64).to_le_bytes()))
+            .and_then(|_| file.write_all(&encrypted))
+            .and_then(|_| file.sync_all())
+            .map_err(|_| "Backup incomplete. Do not use this copy.")?;
+        Ok(counts)
+    }
+    pub fn unused(&self) -> Result<bool> {
+        unused(&self.0)
+    }
+    pub fn restore(&mut self, backup: &Backup) -> Result<()> {
+        self.import(&backup.snapshot).map(|_| ())
+    }
+    fn import(&mut self, snapshot: &[u8]) -> Result<[usize; 5]> {
+        let mut input = snapshot.strip_prefix(MAGIC).ok_or(INVALID)?;
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| DB)?;
+        if !unused(&tx)? {
+            return Err(USED);
+        }
+        let mut counts = [0; 5];
+        for (idx, (name, cols, ints)) in TABLES.into_iter().enumerate() {
+            let count = cols.split(',').count();
+            let markers = vec!["?"; count].join(",");
+            let mut insert = tx
+                .prepare(&format!("INSERT INTO {name} ({cols}) VALUES ({markers})"))
+                .map_err(|_| DB)?;
+            loop {
+                let id = number(&mut input)?;
+                if id == 0 {
+                    break;
+                }
+                if id < 0 {
+                    return Err(INVALID);
+                }
+                let mut values = vec![ValueRef::Integer(id)];
+                for _ in 1..ints {
+                    values.push(ValueRef::Integer(number(&mut input)?));
+                }
+                for _ in ints..count {
+                    let len = usize::try_from(number(&mut input)?).map_err(|_| INVALID)?;
+                    values.push(if len == 0 {
+                        ValueRef::Null
+                    } else {
+                        ValueRef::Blob(take(&mut input, len)?)
+                    });
+                }
+                validate(name, &values)?;
+                insert
+                    .execute(params_from_iter(
+                        values
+                            .into_iter()
+                            .map(rusqlite::types::ToSqlOutput::Borrowed),
+                    ))
+                    .map_err(|_| INVALID)?;
+                counts[idx] += 1;
+            }
+        }
+        if !input.is_empty() {
+            return Err(INVALID);
+        }
+        if counts.iter().sum::<usize>() == 0 {
+            return Err("There are no saved records to recover.");
+        }
+        tx.commit().map_err(|_| DB)?;
+        Ok(counts)
+    }
+}
+fn unused(db: &Connection) -> Result<bool> {
+    db.query_row("SELECT NOT EXISTS(SELECT 1 FROM sqlite_sequence) AND NOT EXISTS(SELECT 1 FROM applicants) AND NOT EXISTS(SELECT 1 FROM jobs)",[],|r|r.get(0)).map_err(|_|DB)
+}
+fn check_path(path: &Path) -> Result<()> {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("tugmabak"))
+        || !crate::exchange::fixed_disk(path)
+    {
+        return Err(FILE);
+    }
+    Ok(())
+}
+impl Backup {
+    fn verify(encrypted: &[u8]) -> Result<Self> {
+        let snapshot = protect(encrypted, false)
+            .map_err(|_| "Cannot unlock backup. Use the original Windows account and computer.")?;
+        let counts = Store::open(Path::new(":memory:"))?.import(&snapshot)?;
+        Ok(Self { snapshot, counts })
+    }
+    pub fn read(path: &Path) -> Result<Self> {
+        check_path(path)?;
+        let path = path.canonicalize().map_err(|_| FILE)?;
+        check_path(&path)?;
+        let f = File::open(path).map_err(|_| FILE)?;
+        if !f.metadata().map_err(|_| FILE)?.is_file() {
+            return Err(FILE);
+        }
+        let mut bytes = vec![];
+        f.take(MAX as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| FILE)?;
+        if bytes.len() > MAX {
+            return Err(BIG);
+        }
+        let mut body = bytes.strip_prefix(MAGIC).ok_or(INVALID)?;
+        if number(&mut body)? != body.len() as i64 || body.is_empty() {
+            return Err(INVALID);
+        }
+        Self::verify(body)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn late_failure_rolls_back_and_new_data_blocks_restore() {
+        let mut src = Store::open(Path::new(":memory:")).unwrap();
+        let job = Opening {
+            title: "Fictional role".into(),
+            ..Default::default()
+        };
+        src.save_job(None, &job, false).unwrap();
+        let mut snapshot = src.snapshot().unwrap();
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        snapshot.push(0);
+        assert!(db.import(&snapshot).is_err());
+        assert!(db.unused().unwrap());
+        snapshot.pop();
+        let backup = Backup::verify(&protect(&snapshot, true).unwrap()).unwrap();
+        db.save_job(None, &job, false).unwrap();
+        assert_eq!(db.restore(&backup), Err(USED));
+        assert_eq!(db.jobs().unwrap().len(), 1);
+    }
+}

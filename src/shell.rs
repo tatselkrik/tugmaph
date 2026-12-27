@@ -298,7 +298,31 @@ impl TugmaPh {
             ),
         };
         strong(p, r.left(), r.top() + 38., title, 29., INK);
-        label(p, r.left(), r.top() + 73., sub, 15., DIM);
+        let batch = self.review.queued() && matches!(self.page, Overview | Parser | Applicants);
+        let subtitle = if self.page == Parser {
+            self.review.batch_title()
+        } else {
+            None
+        };
+        let clip = p.with_clip_rect(p.clip_rect().intersect(area(
+            r.left(),
+            r.top() + 50.,
+            r.width() - 185.,
+            48.,
+        )));
+        label(
+            &clip,
+            r.left(),
+            r.top() + 73.,
+            subtitle.as_deref().unwrap_or(sub),
+            15.,
+            DIM,
+        );
+        let (action, glyph) = if batch {
+            ("Review queue", Icon::File)
+        } else {
+            (action, glyph)
+        };
         if !action.is_empty() && !self.editing(self.page) {
             let w = if self.page == Interviews { 194. } else { 166. };
             let b = area(r.right() - w, r.top() + 31., w, 42.);
@@ -310,7 +334,14 @@ impl TugmaPh {
             let ax = b.center().x - label_width * 0.5;
             icon(p, glyph, ax - 6., b.center().y, 18., PAPER);
             strong(p, ax + 13., b.center().y - 1., action, 14.5, PAPER);
-            if matches!(self.page, Overview | Parser | Applicants) {
+            if batch {
+                if link(ui, b, "batch", action).clicked() {
+                    if self.page == Parser {
+                        self.review.return_to_list();
+                    }
+                    self.page = Parser;
+                }
+            } else if matches!(self.page, Overview | Parser | Applicants) {
                 if !self.review.busy() && link(ui, b, "import", action).clicked() {
                     self.page = Parser;
                     self.review.request_import();

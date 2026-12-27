@@ -22,3 +22,16 @@ jobs:
       - run: cargo +1.95.0 build --release --locked
       - run: cargo +1.95.0 test --release --locked
       - run: cargo +1.95.0 test --release --locked --lib desktop_reader_roundtrip -- --ignored
+      - name: Check setup payload without installing
+        shell: pwsh
+        run: |
+          $env:TUGMAPH_BIN = (Resolve-Path target/release).Path
+          $env:TUGMAPH_VERSION = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages[0].version
+          rustc +1.95.0 --edition 2024 -D warnings src/setup.rs -o target/setup.exe
+          if ($LASTEXITCODE) { throw 'Setup compilation failed' }
+          $dir = Join-Path $env:RUNNER_TEMP "tugma-$env:GITHUB_RUN_ID"
+          & ./target/setup.exe --extract-to $dir | Out-Null
+          if ($LASTEXITCODE) { throw 'Setup extraction failed' }
+          foreach ($file in 'tugmaph.exe','tugmaph-reader.exe') {
+            if ((Get-FileHash "target/release/$file").Hash -ne (Get-FileHash "$dir/TugmaPH-$env:TUGMAPH_VERSION/$file").Hash) { throw 'Incorrect payload' }
+          }

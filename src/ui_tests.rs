@@ -110,3 +110,6 @@ fn overview_links_and_collapse() {
     click(&ctx, &mut app, size, pos2(105., 30.));
     assert!(!app.collapsed);
 }
+
+#[cfg(feature = "preview")]
+mod render;

@@ -2,6 +2,7 @@ use super::*;
 use fields::suggest;
 use pdf_extract::{Document, Object, Stream, dictionary};
 use std::io::{Cursor, Write};
+mod benchmark;
 mod contacts;
 
 // One fictional profile, identical content across different presentation styles.

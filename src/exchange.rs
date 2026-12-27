@@ -4,16 +4,21 @@ use super::{
     storage::{Key, Store},
     *,
 };
+use crate::directory::cell;
 use std::io::{Cursor, Write};
 
-fn save(ext: &str, name: &str, bytes: &[u8]) -> Result<bool, &'static str> {
+mod comply;
+pub use comply::OfferExport;
+pub(crate) use comply::fixed_disk;
+
+fn save(ext: &str, name: &str, bytes: &[u8]) -> Result<Option<std::path::PathBuf>, &'static str> {
     let Some(path) = rfd::FileDialog::new()
         .set_title("Save an unencrypted local copy")
         .add_filter(ext, &[ext])
         .set_file_name(name)
         .save_file()
     else {
-        return Ok(false);
+        return Ok(None);
     };
     if !path
         .extension()
@@ -21,16 +26,18 @@ fn save(ext: &str, name: &str, bytes: &[u8]) -> Result<bool, &'static str> {
     {
         return Err("Use the displayed file extension.");
     }
-    let mut f = std::fs::File::create_new(path)
+    let mut f = std::fs::File::create_new(&path)
         .map_err(|_| "Choose a new filename in a writable folder.")?;
     f.write_all(bytes)
         .and_then(|_| f.sync_all())
         .map_err(|_| "Could not finish saving. Avoid using the incomplete copy.")?;
-    Ok(true)
+    Ok(Some(path))
 }
 fn staff_csv(code: &str, name: &str, dept: &str, title: &str) -> Result<Vec<u8>, &'static str> {
+    // WorkforcePH normalizes employee codes before checking length and duplicates.
+    let code = code.trim().to_uppercase();
     let mut row = vec![];
-    for (value, max) in [(code, 30), (name, 120), (dept, 80), (title, 100)] {
+    for (value, max) in [(code.as_str(), 30), (name, 120), (dept, 80), (title, 100)] {
         let s = value.trim();
         if s.is_empty()
             || s.chars().count() > max
@@ -56,6 +63,7 @@ pub struct Transfer {
     code: String,
     department: String,
     note: Option<&'static str>,
+    preview: Option<Vec<u8>>,
 }
 impl Transfer {
     pub fn show(
@@ -99,16 +107,62 @@ impl Transfer {
             );
             input(ui, "Department", &mut self.department, false);
         });
-        if button(ui, area(x + 24., y + 390., 154., 40.), "Save HR CSV", true) {
+        let current = staff_csv(&self.code, name, &self.department, title);
+        if self.preview.as_ref() != current.as_ref().ok() {
+            self.preview = None;
+        }
+        if self.preview.is_some() {
+            cell(
+                &p,
+                x + 24.,
+                y + 332.,
+                w - 48.,
+                &format!(
+                    "Employee code   ·   {}     /     Department   ·   {}",
+                    self.code.trim().to_uppercase(),
+                    self.department.trim()
+                ),
+                true,
+            );
+            label(
+                &p,
+                x + 24.,
+                y + 363.,
+                "Check all four values before saving. WorkforcePH uses uppercase employee codes.",
+                14.,
+                DIM,
+            );
+        }
+        if button(
+            ui,
+            area(x + 24., y + 390., 154., 40.),
+            if self.preview.is_some() {
+                "Save HR CSV"
+            } else {
+                "Review CSV"
+            },
+            true,
+        ) {
+            if self.preview.is_none() {
+                match current {
+                    Ok(bytes) => {
+                        self.preview = Some(bytes);
+                        self.note = None;
+                    }
+                    Err(e) => self.note = Some(e),
+                }
+                return false;
+            }
             let result = db
                 .verify_hire(keys)
                 .and_then(|_| staff_csv(&self.code, name, &self.department, title))
                 .and_then(|bytes| save("csv", "new-employee.csv", &bytes));
             self.note = match result {
-                Ok(true) => {
-                    Some("Saved. Preview the CSV in WorkforcePH HR before creating the employee.")
+                Ok(Some(_)) => {
+                    self.preview = None;
+                    Some("Saved. In WorkforcePH HR, open Employee import and choose CSV / Excel.")
                 }
-                Ok(false) => None,
+                Ok(None) => None,
                 Err(e) => Some(e),
             }
         }
@@ -122,7 +176,7 @@ impl Transfer {
             &p,
             x + 24.,
             y + 521.,
-            "No automatic import. WorkforcePH applies its own checks and defaults.",
+            "HR or an administrator reviews the file in WorkforcePH. Existing employee codes cannot be reused.",
             14.,
             DIM,
         );
@@ -163,8 +217,9 @@ fn docx(terms: &str) -> Result<Vec<u8>, &'static str> {
         .map_err(|_| ERROR)?;
     Ok(zip.finish().map_err(|_| ERROR)?.into_inner())
 }
-pub fn export_terms(text: &str) -> Result<bool, &'static str> {
-    save("docx", "offer-review.docx", &docx(text)?)
+pub fn export_terms(text: &str) -> Result<Option<OfferExport>, &'static str> {
+    let bytes = docx(text)?;
+    Ok(save("docx", "offer-review.docx", &bytes)?.map(|path| OfferExport::new(path, bytes)))
 }
 
 #[cfg(test)]
@@ -187,7 +242,8 @@ mod tests {
     }
     #[test]
     fn workforce_fields_and_csv_safety() {
-        let data = staff_csv("EMP-1", "Dela Cruz, Luz", "Sales", "HR \"Lead\"").unwrap();
+        assert!(staff_csv(&"ß".repeat(16), "Lia", "HR", "Assistant").is_err());
+        let data = staff_csv("emp-1", "Dela Cruz, Luz", "Sales", "HR \"Lead\"").unwrap();
         assert_eq!(
             String::from_utf8(data).unwrap(),
             "employee_code,full_name,department,job_title\r\n\"EMP-1\",\"Dela Cruz, Luz\",\"Sales\",\"HR \"\"Lead\"\"\"\r\n"

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.0-103b34?style=flat-square" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/version-0.3.0-103b34?style=flat-square" alt="Version 0.3.0">
   <img src="https://img.shields.io/badge/desktop-Windows%20x64-2474ab?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/status-Preview-08735b?style=flat-square" alt="Preview">
 </p>
@@ -25,7 +25,12 @@
 
 ## Getting started
 
-Download the Windows x64 ZIP from [Releases](https://github.com/tatselkrik/tugmaph/releases), extract both files to the same folder and open `tugmaph.exe`. The companion reader opens automatically. The executables are unsigned. Compare the ZIP’s SHA-256 checksum with the one on the release page before running it.
+Choose a Windows x64 download from [Releases](https://github.com/tatselkrik/tugmaph/releases). The Windows executables are unsigned. Compare your download’s SHA-256 checksum with the release checksum before opening it.
+
+- **Setup** installs TugmaPH and its reader in a versioned folder under your Windows account. Open the folder when prompted and run `tugmaph.exe`.
+- **Portable ZIP** lets you choose the folder. Extract both files together and run `tugmaph.exe`.
+
+For updates, choose **Settings → Releases on GitHub**. Back up your records and close the previous version before opening the new one. Both versions use the same local records. Downloads and installation are manual.
 
 **This is a preview.** Try a fictional résumé first. Check every suggestion against the original before making a hiring decision. Keep your own copies of important files.
 
@@ -44,7 +49,7 @@ The screenshots use fictional applicants. Your directory starts empty. The built
 | **Interviews** | Schedule interviews in Philippine time, enter evaluations and track offers |
 | **Résumé parser** | Your file or a fictional two-column résumé beside editable profile suggestions |
 | **Reports** | Compare current stages, interviews and offers across jobs and application periods |
-| **Settings** | Check local profile storage, Philippine time and the disabled cloud assistance switch |
+| **Settings** | Save and verify protected backups, see Philippine time and check for new releases |
 
 ## Résumé review
 
@@ -56,6 +61,10 @@ The screenshots use fictional applicants. Your directory starts empty. The built
 ![Source text for the sample work history highlighted beside editable suggestions](docs/screenshots/resume.png)
 
 <p align="center"><sub>Work experience in the fictional sample · Highlighted lines show the source of the suggestion</sub></p>
+
+**Review several résumés** with **Choose files** or **Choose folder**. Add up to 200 local files, then review, save or skip each applicant. The queue skips subfolders and clears when you close TugmaPH. Saved profiles remain available.
+
+**History** groups work and education details for review. Check the dates and the source lines before relying on a suggested grouping. TugmaPH recognizes common English and Filipino section headings. When two readings of a scanned email disagree, check the address on the original.
 
 **Supported files** include PDF, DOCX, UTF-8 TXT, PNG and JPEG. Choose a file up to 16 MB. PDFs can have up to eight pages and must be unlocked.
 
@@ -83,6 +92,8 @@ Select a card to open the résumé or update its stage. **Other outcomes** shows
 
 Choose **Review qualifications** inside an application. Each requirement shows up to three matching lines from work experience, education, skills, languages or training. Compare them with the résumé, mark **Evidence verified** or **Follow up**, then save the review.
 
+Add one requirement per line. Use `Any: Bookkeeping | Accounting` to group two to eight alternatives under one decision. Choose a page or line link to inspect the source. **Profile only** means the section could not be linked reliably. If a profile or job changes, review the evidence again.
+
 Exact phrases can miss equivalent experience or appear in a different context. Names, contact fields, location and file format are excluded from the search. TugmaPH leaves the stage unchanged and never ranks applicants.
 
 ## Interviews and offers
@@ -101,16 +112,24 @@ View applications from the last 30 or 90 days or choose **All time**. The period
 
 ## Working with WorkforcePH and ComplyPH
 
-- From a **Hired** card in Pipeline, choose **WorkforcePH HR**. Review the name and role, enter an employee code and department, then save a CSV. Preview the row in WorkforcePH HR before creating an employee.
-- In **Interviews → Offers**, choose **Save DOCX for ComplyPH**. Open the Word file in ComplyPH to review the offer wording. Private decision notes stay out of the file.
+- From a **Hired** card in Pipeline, choose **WorkforcePH HR**. Review the name and role, enter an employee code and department, choose **Review CSV** to check the uppercase code, then select **Save HR CSV**. In WorkforcePH HR, open **Employee import** and preview the row before creating an employee.
+- In **Interviews → Offers**, choose **Save DOCX for ComplyPH**. Then choose **Open in ComplyPH** and select a trusted, compatible ComplyPH installation for a one-time review. You can also open the document manually. Private decision notes stay out of the file.
 
 These exports are **unencrypted**. Choose a private folder and a new filename. Each application opens its own copy. Changes do not sync.
 
+## Backup and recovery
+
+![Settings with offline processing and protected backup controls](docs/screenshots/settings.png)
+
+Choose **Save backup** to keep a protected copy of saved résumés, archived profiles, jobs and hiring history in a private folder on this PC. The file limit is 128 MiB. **Check backup** verifies a copy and shows its record counts without changing your workspace.
+
+Restoring requires the original Windows account and computer, plus a new, unused workspace. TugmaPH never merges a backup into existing records. Deleting an applicant leaves previously saved backups and exports intact. Manage those copies separately.
+
 ## Roadmap
 
-- **Broader layout support** for complex documents and lower-quality scans.
-- **Optional cloud assistance** for difficult documents, with offline reading available independently.
-- **Direct connections to WorkforcePH HR and ComplyPH** alongside local file exchange.
+- Broader support for complex layouts and low-quality scans.
+- Optional cloud assistance for difficult documents while keeping offline reading available.
+- A direct connection to WorkforcePH HR alongside local file exchange.
 
 ## Windows build
 

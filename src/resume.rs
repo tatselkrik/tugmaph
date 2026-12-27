@@ -11,10 +11,15 @@ use std::{
     sync::Arc,
     thread::{self, JoinHandle},
 };
+mod queue;
 
 #[derive(Clone, Copy)]
 enum Action {
-    Open(Key),
+    Batch(bool),
+    ReviewItem(usize),
+    SkipItem(usize),
+    EndBatch,
+    Open(Key, Option<(usize, usize)>),
     Pick,
     Clear,
     Retry,
@@ -32,6 +37,7 @@ struct Document {
     zoom: bool,
     highlight: Vec<(usize, usize)>,
     jump: bool,
+    history: bool,
     texture: Option<(usize, TextureHandle)>,
 }
 impl Document {
@@ -48,6 +54,7 @@ impl Document {
             zoom: false,
             highlight: vec![],
             jump: false,
+            history: false,
             texture: None,
         }
     }
@@ -87,6 +94,7 @@ impl Document {
 }
 #[derive(Default)]
 pub struct Review {
+    queue: Option<queue::Queue>,
     duplicate: Option<Profile>,
     confirm_contact: Option<Profile>,
     doc: Option<Document>,
@@ -103,6 +111,8 @@ impl Review {
     pub fn badge(&self) -> &'static str {
         if self.confirm.is_some() {
             "Unsaved changes"
+        } else if self.queued() {
+            "Local batch"
         } else if self.busy() {
             "Reading locally"
         } else if self.doc.as_ref().is_some_and(|d| d.saved.is_some()) {
@@ -114,16 +124,19 @@ impl Review {
         }
     }
     pub fn busy(&self) -> bool {
-        self.reading.is_some() || self.confirm.is_some() || self.pending.is_some()
+        self.queued() || self.reading.is_some() || self.confirm.is_some() || self.pending.is_some()
     }
     pub fn request_import(&mut self) {
         self.request(Action::Pick)
     }
     pub fn open(&mut self, key: Key) {
-        self.request(Action::Open(key))
+        self.open_at(key, None)
+    }
+    pub fn open_at(&mut self, key: Key, position: Option<(usize, usize)>) {
+        self.request(Action::Open(key, position))
     }
     pub fn edited(&self) -> bool {
-        self.doc.as_ref().is_some_and(Document::edited)
+        self.waiting() || self.doc.as_ref().is_some_and(Document::edited)
     }
     fn request(&mut self, a: Action) {
         if self.doc.as_ref().is_some_and(Document::edited) {
@@ -203,11 +216,37 @@ impl Review {
         if let Some(action) = self.pending.take() {
             self.error = None;
             let next = match action {
-                Action::Open(key) => {
+                Action::Batch(folder) => {
+                    match queue::Queue::pick(folder) {
+                        Ok(Some(queue)) => self.queue = Some(queue),
+                        Ok(None) => {}
+                        Err(e) => self.error = Some(e),
+                    }
+                    None
+                }
+                Action::ReviewItem(index) => {
+                    self.start_item(index);
+                    None
+                }
+                Action::EndBatch | Action::SkipItem(_) => {
+                    self.leave_item(ctx, action);
+                    None
+                }
+                Action::Open(key, position) => {
                     match dir.store().and_then(|s| s.load(key)) {
                         Ok(saved) => {
-                            self.reading =
-                                Some(thread::spawn(move || Ok(Document::reopen(key, saved))))
+                            self.reading = Some(thread::spawn(move || {
+                                let mut doc = Document::reopen(key, saved);
+                                if let Some((page, line)) = position
+                                    && doc.pages.get(page).is_some_and(|p| line < p.lines.len())
+                                {
+                                    doc.page = page;
+                                    doc.text = true;
+                                    doc.jump = true;
+                                    doc.highlight = vec![(page, line)];
+                                }
+                                Ok(doc)
+                            }))
                         }
                         Err(e) => self.error = Some(e.into()),
                     }
@@ -224,7 +263,7 @@ impl Review {
                     Some((Some(path), None))
                 }
                 Action::Clear => {
-                    self.clear(ctx);
+                    self.leave_item(ctx, action);
                     None
                 }
                 Action::Retry => self.doc.as_ref().map(|d| (None, Some(d.source.clone()))),
@@ -249,12 +288,12 @@ impl Review {
         let doc = self.doc.as_ref().ok_or("Open a résumé first.")?;
         let profile = Profile::from_fields(&doc.fields, &doc.source);
         profile.validate()?;
-        if (doc.fields[2].ambiguous || doc.pages.iter().any(|p| p.ocr))
+        if (doc.fields[1..=2].iter().any(|f| f.ambiguous) || doc.pages.iter().any(|p| p.ocr))
             && self.confirm_contact.as_ref() != Some(&profile)
         {
             self.confirm_contact = Some(profile);
             return Err(
-                "Check the phone against the original. Leave it blank if uncertain, then confirm to save.",
+                "Verify contacts against the original. Leave uncertain fields blank, then confirm.",
             );
         }
         let key = doc.saved.as_ref().map(|v| v.0);
@@ -270,13 +309,16 @@ impl Review {
         }
         result?;
         self.clear(ctx);
+        if let Some(q) = &mut self.queue {
+            q.advance(true);
+        }
         dir.saved();
         Ok(())
     }
     pub fn show(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory) -> bool {
         if self.content(ui, r) {
             match self.save(ui.ctx(), dir) {
-                Ok(()) => return true,
+                Ok(()) => return !self.queued(),
                 Err(e) => self.error = Some(e.into()),
             }
         }
@@ -360,6 +402,9 @@ impl Review {
             }
             top += 78.;
         }
+        if self.queue_panel(ui, area(x, top, w, r.height() - (top - y))) {
+            return false;
+        }
         if self.doc.is_none() {
             let cx = r.center().x;
             panel(&p, area(x, top, w, 366.));
@@ -376,7 +421,7 @@ impl Review {
             );
             if button(
                 ui,
-                area(cx - 163., top + 231., 153., 43.),
+                area(cx - 305., top + 231., 145., 43.),
                 "Choose a file",
                 true,
             ) {
@@ -384,7 +429,23 @@ impl Review {
             }
             if button(
                 ui,
-                area(cx + 9., top + 231., 154., 43.),
+                area(cx - 150., top + 231., 145., 43.),
+                "Choose files",
+                false,
+            ) {
+                self.request(Action::Batch(false));
+            }
+            if button(
+                ui,
+                area(cx + 5., top + 231., 145., 43.),
+                "Choose folder",
+                false,
+            ) {
+                self.request(Action::Batch(true));
+            }
+            if button(
+                ui,
+                area(cx + 160., top + 231., 145., 43.),
                 "Try a sample",
                 false,
             ) {
@@ -423,7 +484,8 @@ impl Review {
         let footer = area(x, y + 578., w, 58.);
         let is_ocr = doc.pages.iter().any(|p| p.ocr);
         let blank = doc.pages.iter().any(|p| p.lines.is_empty());
-        let t = if is_ocr || blank || doc.text_only || doc.fields[2].ambiguous {
+        let uncertain = doc.fields[1..=2].iter().any(|f| f.ambiguous);
+        let t = if is_ocr || blank || doc.text_only || uncertain {
             GOLD
         } else {
             TEAL
@@ -436,8 +498,8 @@ impl Review {
             "Check the highlighted contact details."
         } else if blank {
             "A page has no text. Check the original."
-        } else if doc.fields[2].ambiguous && doc.fields[2].value.is_empty() {
-            "Check the phone in the original."
+        } else if uncertain {
+            "Check contacts in the original."
         } else if is_ocr {
             "OCR used. Verify names, dates and numbers."
         } else {
@@ -495,7 +557,11 @@ impl Review {
         if button(
             ui,
             area(r.right() - 94. - offset, footer.top() + 11., 81., 36.),
-            "Clear",
+            if self.queue.is_some() {
+                "Queue"
+            } else {
+                "Clear"
+            },
             false,
         ) {
             self.request(Action::Clear)
@@ -679,6 +745,68 @@ fn show_source(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
         doc.page += 1
     }
 }
+fn show_history(ui: &mut Ui, doc: &Document) -> Option<Vec<(usize, usize)>> {
+    let mut target = None;
+    ui.set_max_width(ui.available_width() - 12.);
+    ui.add_space(8.);
+    ui.label(RichText::new("Check each date against the source. Separate entries with a blank line in the profile.").color(DIM));
+    for (index, field) in doc.fields[4..=5].iter().enumerate() {
+        ui.add_space(9.);
+        ui.label(
+            RichText::new(field.label)
+                .font(font(16., "medium"))
+                .color(INK),
+        );
+        let entries = parser::history::entries(&field.value);
+        if entries.is_empty() {
+            ui.label("No entries yet");
+        }
+        for entry in entries {
+            Frame::new()
+                .fill(BG)
+                .inner_margin(12)
+                .corner_radius(9)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if let Some(period) = entry.period {
+                        ui.label(RichText::new(period).font(font(13., "medium")).color(GREEN));
+                    }
+                    ui.label(
+                        RichText::new(entry.heading)
+                            .font(font(15., "medium"))
+                            .color(INK),
+                    );
+                    for detail in entry.details {
+                        ui.label(RichText::new(detail).font(font(14., "regular")).color(BODY));
+                    }
+                    // Corrections may change the number or order of rows.
+                    let exact = field.value == field.original
+                        && field.sources.len() == field.value.lines().count();
+                    let lines = if exact {
+                        &field.sources[entry.lines.clone()]
+                    } else {
+                        &field.sources
+                    };
+                    if !lines.is_empty() {
+                        let caption = if exact {
+                            "Show source"
+                        } else {
+                            "Original section"
+                        };
+                        if ui
+                            .push_id((index, entry.lines.start), |ui| ui.link(caption))
+                            .inner
+                            .clicked()
+                        {
+                            target = Some(lines.to_vec());
+                        }
+                    }
+                });
+        }
+    }
+    target
+}
+
 fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
     let p = ui.painter().clone();
     let (x, y) = (r.left(), r.top());
@@ -687,7 +815,9 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
         &p,
         x + 43.,
         y + 27.,
-        if doc.saved.is_some() {
+        if doc.history {
+            "Work and education"
+        } else if doc.saved.is_some() {
             "Applicant profile"
         } else {
             "Profile suggestions"
@@ -696,13 +826,23 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
         INK,
     );
     let n = doc.fields.iter().filter(|f| f.filled()).count();
-    pill(
-        &p,
-        r.right() - 108.,
-        y + 28.,
-        &format!("{n} of 9 filled"),
-        if n == 9 { TEAL } else { GOLD },
-    );
+    if r.width() >= 409. && !doc.history {
+        pill(
+            &p,
+            r.right() - 200.,
+            y + 28.,
+            &format!("{n} of 9 filled"),
+            if n == 9 { TEAL } else { GOLD },
+        );
+    }
+    if button(
+        ui,
+        area(r.right() - 96., y + 12., 80., 32.),
+        if doc.history { "Profile" } else { "History" },
+        false,
+    ) {
+        doc.history = !doc.history;
+    }
     rule(&p, x + 1., y + 56., r.width() - 2.);
     let mut child = pane(
         ui,
@@ -710,17 +850,30 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
     );
     let mut target = None;
     ScrollArea::vertical()
-        .id_salt(("fields", generation))
+        .id_salt(("fields", generation, doc.history))
         .show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.y = 6.;
+            if doc.history {
+                target = show_history(ui, doc);
+                return;
+            }
             for f in &mut doc.fields {
                 ui.add_space(5.);
                 let (row, _) =
                     ui.allocate_exact_size(vec2(ui.available_width() - 10., 22.), Sense::hover());
                 let cy = row.center().y;
-                strong(ui.painter(), row.left(), cy, f.label, 14., INK);
+                let field_name = if row.width() < 330. && f.label == "Training and certifications" {
+                    "Training & certs"
+                } else {
+                    f.label
+                };
+                strong(ui.painter(), row.left(), cy, field_name, 14., INK);
                 let changed = f.value != f.original;
                 let invalid = f.invalid();
+                let from_scan = f
+                    .sources
+                    .iter()
+                    .any(|(page, _)| doc.pages.get(*page).is_some_and(|p| p.ocr));
                 let status = if invalid {
                     "Invalid"
                 } else if changed {
@@ -729,8 +882,12 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
                     "Check"
                 } else if f.original.is_empty() {
                     "Missing"
+                } else if from_scan {
+                    "Check OCR"
+                } else if matches!(f.label, "Full name" | "Location") {
+                    "Suggested"
                 } else {
-                    ""
+                    "Text"
                 };
                 if !f.sources.is_empty() {
                     let text = if f.ambiguous { "Sources" } else { "Source" };
@@ -754,6 +911,8 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
                         ROSE.0
                     } else if changed {
                         GREEN
+                    } else if status == "Text" {
+                        DIM
                     } else {
                         GOLD.0
                     },
@@ -798,6 +957,77 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn history_switch_retains_review_and_edited_text() {
+        for (w, x) in [(1280., 1194.), (860., 786.)] {
+            let ctx = Context::default();
+            fonts(&ctx);
+            let mut app = TugmaPh {
+                page: Parser,
+                ..Default::default()
+            };
+            let lines = [
+                "Juan Reyes",
+                "Work experience",
+                "Designer",
+                "2022 - 2024",
+                "Education",
+                "BA Art",
+            ]
+            .map(str::to_owned)
+            .to_vec();
+            let mut doc = Document::new(
+                Arc::new(Source::example()),
+                vec![PageData {
+                    lines,
+                    ..Default::default()
+                }],
+            );
+            doc.fields[4].value.push_str("\n\nTrainee");
+            app.review.doc = Some(doc);
+            for expected in [true, false] {
+                ui_tests::click(&ctx, &mut app, vec2(w, 840.), pos2(x, 194.));
+                let doc = app.review.doc.as_ref().unwrap();
+                assert_eq!(doc.history, expected, "width {w}");
+                assert_eq!(doc.fields[4].value, "Designer\n2022 - 2024\n\nTrainee");
+                assert!(doc.edited());
+            }
+        }
+    }
+
+    #[test]
+    fn open_evidence_highlights_only_the_requested_line() {
+        let mut dir = Directory::default();
+        let text = "Ana Ruiz\nSkills\nPayroll\nBookkeeping";
+        let source = Source::from_saved("txt".into(), text.as_bytes().to_vec()).unwrap();
+        let pages = vec![PageData {
+            lines: text.lines().map(String::from).collect(),
+            ..Default::default()
+        }];
+        let profile = Profile::from_fields(&fields::suggest(&pages), &source);
+        let key = dir
+            .store()
+            .unwrap()
+            .save(None, &profile, &source, &pages, false)
+            .unwrap();
+        let ctx = Context::default();
+        let mut review = Review::default();
+        for (line, expected) in [(3, vec![(0, 3)]), (4, vec![])] {
+            review.open_at(key, Some((0, line)));
+            for _ in 0..200 {
+                review.poll(&ctx, &mut dir);
+                if !review.busy() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let doc = review.doc.as_ref().unwrap();
+            assert_eq!(doc.highlight, expected);
+            if line == 3 {
+                assert!(doc.text && doc.jump);
+            }
+        }
+    }
     #[test]
     fn paste_validate_save_and_reopen() {
         let ctx = Context::default();

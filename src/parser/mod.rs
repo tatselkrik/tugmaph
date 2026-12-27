@@ -1,4 +1,5 @@
 pub mod fields;
+pub mod history;
 mod layout;
 mod native;
 mod word;
@@ -22,6 +23,9 @@ type ReadResult<T> = Result<T, &'static str>;
 pub struct PageData {
     pub lines: Vec<String>,
     pub ocr: bool,
+    /// Two OCR readings disagreed about at least one email on this page.
+    #[serde(default)]
+    pub uncertain_email: bool,
     pub width: u32,
     pub height: u32,
     #[serde(skip)]

@@ -5,6 +5,7 @@ use super::{
     *,
 };
 mod screening;
+type ResumeTarget = (Key, Option<(usize, usize)>);
 
 pub const STAGES: [(&str, Tone); 7] = [
     ("Applied", BLUE),
@@ -92,13 +93,18 @@ impl Hiring {
         if let Some(id) = self.selected {
             let pending = self.screening.take();
             self.select(id, dir);
-            if let Some(review) = pending
-                && let Some(app) = self.apps.iter().find(|a| a.key.id == id)
-                && let Some(person) = dir.rows.iter().find(|p| p.key.id == app.person)
-                && let Some(job) = self.jobs.iter().find(|j| j.key.id == app.job)
-                && review.current(app.key, job.key, person.key)
-            {
-                self.screening = Some(review);
+            if let Some(review) = pending {
+                if let Some(app) = self.apps.iter().find(|a| a.key.id == id)
+                    && let Some(person) = dir.rows.iter().find(|p| p.key.id == app.person)
+                    && let Some(job) = self.jobs.iter().find(|j| j.key.id == app.job)
+                    && review.current(app.key, job.key, person.key)
+                {
+                    self.screening = Some(review);
+                } else {
+                    self.error.get_or_insert(
+                        "Record changed. Reopen the review to check the latest evidence.",
+                    );
+                }
             }
             if let Some(key) = self.transfer.application
                 && !self.apps.iter().any(|a| a.key == key && a.stage == 4)
@@ -166,7 +172,7 @@ impl Hiring {
             });
             input(
                 &mut child,
-                "Job requirements · one per line",
+                "One requirement per line · alternatives like Any: Bookkeeping | Accounting",
                 &mut draft.job.requirements,
                 true,
             );
@@ -312,7 +318,7 @@ impl Hiring {
             });
         show
     }
-    pub fn pipeline(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory) -> Option<Key> {
+    pub fn pipeline(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory) -> Option<ResumeTarget> {
         let (x, y, w) = (r.left(), r.top(), r.width());
         let p = ui.painter().clone();
         self.warning(ui, r);
@@ -550,7 +556,13 @@ impl Hiring {
         }
         None
     }
-    fn detail(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory, id: i64) -> Option<Key> {
+    fn detail(
+        &mut self,
+        ui: &mut Ui,
+        r: Rect,
+        dir: &mut Directory,
+        id: i64,
+    ) -> Option<ResumeTarget> {
         let a = self.apps.iter().find(|a| a.key.id == id)?;
         let person = dir.rows.iter().find(|p| p.key.id == a.person)?;
         let job = self.jobs.iter().find(|j| j.key.id == a.job)?;
@@ -577,8 +589,11 @@ impl Hiring {
                     self.screening = None;
                     self.error = None;
                 }
-                Ok(screening::Action::Resume) => return Some(person_key),
-                Ok(screening::Action::Saved) => self.refresh(dir),
+                Ok(screening::Action::Resume(position)) => return Some((person_key, position)),
+                Ok(screening::Action::Saved) => {
+                    self.screening = None;
+                    self.refresh(dir);
+                }
                 Ok(screening::Action::None) => {}
                 Err(e) => self.error = Some(e),
             }
@@ -604,7 +619,7 @@ impl Hiring {
             "Open résumé",
             false,
         ) {
-            return Some(person.key);
+            return Some((person.key, None));
         }
         if button(
             ui,
@@ -634,9 +649,13 @@ impl Hiring {
             "Review qualifications",
             true,
         ) {
-            match dir.connection().and_then(|db| db.checks(id)) {
-                Ok(saved) => {
-                    self.screening = Some(screening::Screening::new(a.key, job, person, saved))
+            match dir
+                .connection()
+                .and_then(|db| Ok((db.checks(id)?, db.evidence(person.key)?)))
+            {
+                Ok((saved, pages)) => {
+                    self.screening =
+                        Some(screening::Screening::new(a.key, job, person, saved, &pages))
                 }
                 Err(e) => self.error = Some(e),
             }
@@ -714,7 +733,7 @@ impl Hiring {
         None
     }
     #[cfg(feature = "preview")]
-    pub fn preview(&mut self, dir: &mut Directory) {
+    pub fn preview(&mut self, dir: &mut Directory, screening: bool) {
         let db = dir.store().unwrap();
         let people = db.list().unwrap();
         for (idx, (title, city, mode, _, _)) in samples::JOBS.iter().enumerate() {
@@ -736,7 +755,7 @@ impl Hiring {
                 .filter(|(i, _)| samples::PEOPLE[*i].job == idx)
             {
                 let id = db.apply(job_id, p.key.id).unwrap();
-                if i == 0 && std::env::var_os("TUGMAPH_SCREENING").is_some() {
+                if i == 0 && screening {
                     self.selected = Some(id);
                     let jobs = db.jobs().unwrap();
                     self.screening = Some(screening::Screening::new(
@@ -744,6 +763,7 @@ impl Hiring {
                         jobs.iter().find(|j| j.key.id == job_id).unwrap(),
                         p,
                         None,
+                        &db.evidence(p.key).unwrap(),
                     ));
                 }
                 let stage = [0, 1, 0, 1, 2, 0, 1, 3, 0, 4][i];

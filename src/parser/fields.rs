@@ -54,6 +54,17 @@ pub fn valid_email(value: &str) -> bool {
         && !s.contains(".-")
 }
 
+pub(super) fn email_disagreement(first: &[String], second: &[String]) -> bool {
+    let addresses = |lines: &[String]| {
+        lines
+            .iter()
+            .flat_map(|line| EMAIL.find_iter(line))
+            .map(|m| m.as_str().to_ascii_lowercase())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    addresses(first) != addresses(second)
+}
+
 impl Field {
     pub fn invalid(&self) -> bool {
         let value = self.value.trim();
@@ -72,7 +83,7 @@ static DATES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:19|20)\d{2}\s*(?:[-–—]|to)\s*(?:(?:[a-z.]{3,10}\s+)?(?:19|20)\d{2}|present|current|now|kasalukuyan)\b").unwrap()
 });
 static CITY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:city|philippines|metro manila|negros occidental|negros oriental|cebu|bacolod|iloilo|quezon city|manila|davao)\b").unwrap()
+    Regex::new(r"(?i)\b(?:city|philippines|metro manila|negros occidental|negros oriental|cebu|bacolod|iloilo|quezon city|manila|davao)\b|,\s*(?:aklan|antique|capiz|guimaras|palawan|bohol|leyte|samar|rizal|cavite|bulacan|laguna|batangas|pampanga|tarlac|pangasinan|benguet|albay|zambales|bukidnon|misamis oriental|misamis occidental|south cotabato|davao del sur|davao del norte|zamboanga del sur|zamboanga del norte)$").unwrap()
 });
 static ROLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:designer|manager|analyst|developer|assistant|engineer|specialist|writer|teacher|supervisor|coordinator|officer|associate|executive|consultant|graduate|professional|administrator|nurse|technician|director|student|curriculum|resume|résumé|applicant|portfolio|page|university|college|school|company|inc|corporation|studio|contact|email|phone|mobile|linkedin)\b").unwrap()
@@ -152,6 +163,11 @@ fn heading(s: &str) -> Option<Kind> {
         "education"
         | "educationandtraining"
         | "educationalbackground"
+        | "educationalattainment"
+        | "educationalhistory"
+        | "academiccredentials"
+        | "pag-aaral"
+        | "pinag-aralan"
         | "academicbackground"
         | "academicqualifications"
         | "edukasyon"
@@ -162,6 +178,12 @@ fn heading(s: &str) -> Option<Kind> {
         | "mgakasanayan" => Skills,
         "languages" | "language" | "languagesspoken" | "mgawika" | "wika" => Languages,
         "training"
+        | "pagsasanay"
+        | "mgapagsasanay"
+        | "mgasertipiko"
+        | "seminarsandtraining"
+        | "seminarsandtrainings"
+        | "professionaldevelopment"
         | "certificates"
         | "certifications"
         | "licenses"
@@ -286,7 +308,26 @@ pub fn suggest(pages: &[PageData]) -> Vec<Field> {
             let mut contact = false;
             for email in EMAIL.find_iter(value) {
                 contact = true;
-                add(&mut fields, Email, email.as_str(), source)
+                add(&mut fields, Email, email.as_str(), source);
+                let prefix = &value[..email.start()];
+                let suffix = &value[email.end()..];
+                // Do not silently take a fragment of a malformed address.
+                if !valid_email(email.as_str())
+                    || prefix.ends_with(['@', '%', '!', '/', '#', '='])
+                    || suffix.starts_with(['@', '-', '_'])
+                    || (page.ocr
+                        && (page.uncertain_email
+                            || email.as_str().split_once('@').is_some_and(|(local, _)| {
+                                local.len() == 1 && !prefix.trim().is_empty()
+                            })))
+                {
+                    fields[1].ambiguous = true;
+                }
+            }
+            if !contact && value.contains('@') && !value.contains("://") {
+                fields[1].ambiguous = true;
+                fields[1].sources.push(source);
+                contact = true;
             }
             for phone in CONTACT.find_iter(value) {
                 let raw = phone.as_str();
@@ -351,8 +392,10 @@ pub fn suggest(pages: &[PageData]) -> Vec<Field> {
             add(&mut fields, kind, s, source)
         }
     }
-    if fields[2].ambiguous {
-        fields[2].value.clear();
+    for field in &mut fields[1..=2] {
+        if field.ambiguous {
+            field.value.clear();
+        }
     }
     for f in &mut fields {
         f.original.clone_from(&f.value)
