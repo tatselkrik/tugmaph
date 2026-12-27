@@ -97,11 +97,6 @@ pub fn link(ui: &Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, name: 
     }
     response
 }
-pub fn inactive(ui: &Ui, r: Rect, text: &str) {
-    ui.interact(r, ui.make_persistent_id(text), Sense::hover())
-        .on_hover_cursor(CursorIcon::NotAllowed)
-        .on_hover_text("UI preview only. This action is disabled.");
-}
 impl TugmaPh {
     pub fn sidebar(&mut self, ui: &Ui, r: Rect) {
         let p = ui.painter();
@@ -134,6 +129,9 @@ impl TugmaPh {
             let resp = link(ui, row, page, page.title());
             if resp.clicked() {
                 self.page = *page;
+                if self.page == Applicants {
+                    self.directory.refresh();
+                }
             }
             let selected = self.page == *page;
             if selected || resp.hovered() {
@@ -147,8 +145,8 @@ impl TugmaPh {
                 resp.on_hover_text(page.title());
             }
         }
-        if r.height() > 655. && wide {
-            if r.height() > 743. {
+        if r.height() > 733. && wide {
+            if r.height() > 786. {
                 strong(
                     p,
                     x + 22.,
@@ -168,16 +166,16 @@ impl TugmaPh {
             }
             landscape(p, area(x, r.bottom() - 188., r.width(), 111.));
         }
-        if r.height() < 575. {
+        if r.height() < 615. {
             return;
         }
         let cy = r.bottom() - 38.;
         line(p, pos2(x, cy - 39.), pos2(r.right(), cy - 39.), c(0x365e56));
         dot(p, x + 36., cy, 18., c(0x30665b));
-        mid(p, x + 36., cy, "AS", 13., MINT);
+        icon(p, Icon::Monitor, x + 36., cy, 18., MINT);
         if wide {
-            strong(p, x + 66., cy - 10., "Amihan Studio", 14., PAPER);
-            label(p, x + 66., cy + 11., "Bacolod City, PH", 12.5, c(0xb4cec6));
+            strong(p, x + 66., cy - 10., "Local workspace", 14., PAPER);
+            label(p, x + 66., cy + 11., "Philippine time", 12.5, c(0xb4cec6));
         }
     }
     pub fn topbar(&mut self, ui: &Ui, r: Rect, compact: bool) {
@@ -219,7 +217,18 @@ impl TugmaPh {
             p,
             end - 214.,
             y - 0.5,
-            "UI preview  ·  Sample data",
+            if self.page == Parser {
+                self.review.badge()
+            } else if matches!(
+                self.page,
+                Applicants | Jobs | Pipeline | Overview | Interviews | Reports
+            ) {
+                "This Windows account"
+            } else if self.page == Settings {
+                "Local preferences"
+            } else {
+                "Local workspace"
+            },
             12.5,
             DIM,
         );
@@ -232,44 +241,54 @@ impl TugmaPh {
         icon(p, Icon::Monitor, end - 90., y, 17., GREEN);
         strong(p, end - 74., y, "Offline", 14., GREEN);
     }
-    pub fn heading(&self, ui: &Ui, r: Rect) {
+    pub fn heading(&mut self, ui: &Ui, r: Rect) {
         let p = ui.painter();
         let (title, sub, glyph, action) = match self.page {
             Overview => (
                 "Hiring overview",
-                "Monday, 21 December 2026",
+                "Local hiring activity across your openings",
                 Icon::Upload,
-                "Import résumés",
+                "Import résumé",
             ),
             Jobs => (
                 "Job openings",
-                "4 open roles across 3 cities",
+                "Manage roles, work arrangements and requirements.",
                 Icon::Plus,
                 "New opening",
             ),
             Applicants => (
                 "Applicants",
-                "A sample of 10 profiles across your open roles",
-                Icon::Plus,
-                "Add applicant",
+                "Search saved profiles and reopen their résumés.",
+                Icon::Upload,
+                "Import résumé",
             ),
             Pipeline => (
                 "Hiring pipeline",
-                "A closer look at 10 of the 48 applications",
+                "Select an application to review its stage and history.",
                 Icon::Plus,
                 "Add applicant",
             ),
             Interviews => (
-                "Interviews",
-                "21–23 December 2026   ·   Philippine time (UTC+8)",
+                "Interviews and offers",
+                "Track appointments, evaluations and offer decisions.",
                 Icon::Plus,
-                "Schedule interview",
+                if self.schedule.offers {
+                    "Record offer"
+                } else {
+                    "Schedule interview"
+                },
             ),
             Parser => (
                 "Résumé parser",
-                "Compare the original layout with a sample profile.",
+                "Check each suggestion against the source.",
                 Icon::Upload,
                 "Import résumé",
+            ),
+            Reports => (
+                "Hiring reports",
+                "Current outcomes by application date and opening",
+                Icon::File,
+                "Export CSV",
             ),
             Settings => (
                 "Settings",
@@ -280,7 +299,7 @@ impl TugmaPh {
         };
         strong(p, r.left(), r.top() + 38., title, 29., INK);
         label(p, r.left(), r.top() + 73., sub, 15., DIM);
-        if !action.is_empty() {
+        if !action.is_empty() && !self.editing(self.page) {
             let w = if self.page == Interviews { 194. } else { 166. };
             let b = area(r.right() - w, r.top() + 31., w, 42.);
             fill(p, b, 10, GREEN);
@@ -291,7 +310,22 @@ impl TugmaPh {
             let ax = b.center().x - label_width * 0.5;
             icon(p, glyph, ax - 6., b.center().y, 18., PAPER);
             strong(p, ax + 13., b.center().y - 1., action, 14.5, PAPER);
-            inactive(ui, b, action);
+            if matches!(self.page, Overview | Parser | Applicants) {
+                if !self.review.busy() && link(ui, b, "import", action).clicked() {
+                    self.page = Parser;
+                    self.review.request_import();
+                }
+            } else if matches!(self.page, Jobs | Pipeline) {
+                if link(ui, b, "new", action).clicked() {
+                    self.hiring.start(self.page);
+                }
+            } else if self.page == Reports {
+                if link(ui, b, "export", action).clicked() {
+                    self.reports.export();
+                }
+            } else if link(ui, b, "schedule", action).clicked() {
+                self.schedule.start();
+            }
         }
     }
 }

@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1284" height="676" viewBox="0 0 1284 676" role="img" aria-labelledby="title desc" font-family="Segoe UI, Arial, sans-serif">
+  <title id="title">TugmaPH, ComplyPH and WorkforcePH visual identity</title>
+  <desc id="desc">Three design examples with shared typography, navigation states, review cards and buttons. Each PH suffix has its own accent on dark and light backgrounds.</desc>
+  <defs>
+    <clipPath id="header"><path d="M0 212V18Q0 0 18 0H370Q388 0 388 18V212Z"/></clipPath>
+    <style>.nav{font-size:15px;font-weight:600}</style>
+    <g id="grid" fill="none" stroke-width="1.6">
+      <rect x="1" y="1" width="6" height="6" rx="1"/><rect x="11" y="1" width="6" height="6" rx="1"/>
+      <rect x="1" y="11" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/>
+    </g>
+    <path id="folder" fill="none" stroke-width="1.6" stroke-linejoin="round" d="M1 3H7L9 5H18V16H1ZM1 8H18"/>
+  </defs>
+  <rect width="1284" height="676" fill="#FFFFFF"/>
+  <g transform="translate(36 36)">
+    <rect width="388" height="604" rx="18" fill="#F4F7F6" stroke="#DEE3EB"/>
+    <g clip-path="url(#header)">
+      <rect width="388" height="212" fill="#103B34"/>
+      <circle cx="309" cy="137" r="31" fill="#FFDB88"/><path fill="#286957" d="M0 207Q100 208 197 169T388 134V215H0Z"/><path fill="#31876A" d="M0 175Q64 144 169 181T388 154V216H0Z"/><path fill="#51AA80" d="M75 216Q214 147 295 178T388 183V216Z"/><g fill="none" stroke="#ACDFBA" opacity=".65"><path d="M72 223Q211 154 292 185T390 190"/><path d="M69 230Q208 161 289 192T390 197"/><path d="M66 237Q205 168 286 199T390 204"/></g><path fill="#226853" d="M0 181Q75 177 160 216H0Z"/>
+      <path d="M197 114l6 3 6-4m12-13 6 3 6-4m13 13 5 2 5-4" stroke="#B6F5CB" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+      <g transform="translate(25 27)"><path fill="#B6F5CB" d="M0 4H16V20Z"/><path fill="#D2F583" d="M19 4H35L19 20Z"/><path fill="#52DBAB" d="M10 18H25L17.5 33Z"/></g>
+      <text x="71" y="55" font-size="31" font-weight="700" fill="#FFFFFF">Tugma<tspan fill="#B6F5CB">PH</tspan></text>
+      <text x="26" y="86" font-size="15" fill="#FFFFFF">Recruitment</text>
+    </g>
+    <g transform="translate(0 212)">
+      <rect width="388" height="65" fill="#103B34"/>
+      <rect x="22" y="10" width="175" height="40" rx="9" fill="#B6F5CB"/>
+      <use href="#grid" x="38" y="21" stroke="#103B34"/>
+      <text x="69" y="35" class="nav" fill="#103B34">Overview</text>
+      <use href="#folder" x="227" y="21" stroke="#FFFFFF"/>
+      <text x="256" y="35" class="nav" fill="#FFFFFF">Applicants</text>
+    </g>
+    <text x="22" y="324" font-weight="700" font-size="27" fill="#103B34">Applicant review</text>
+    <rect x="22" y="347" width="344" height="153" rx="14" fill="#FFF" stroke="#DCE2E8"/>
+    <text x="41" y="383" font-size="16" font-weight="600" fill="#192535">Graphic Designer</text>
+    <text x="41" y="408" font-size="14" fill="#556272">Bacolod City</text>
+    <rect x="255" y="365" width="90" height="26" rx="13" fill="#FFF1D9"/>
+    <circle cx="269" cy="378" r="3.4" fill="#BC710E"/>
+    <text x="279" y="382" font-size="13" fill="#874807" font-weight="600">Pending</text>
+    <rect x="41" y="437" width="156" height="42" rx="10" fill="#08735B"/>
+    <text x="119" y="463" text-anchor="middle" font-size="15" font-weight="600" fill="#FFF">View profile</text>
+    <g font-size="13" font-weight="600" fill="#425066">
+    <rect x="23" y="526" width="17" height="17" rx="5" fill="#103B34"/><text x="46" y="539">#103B34</text>
+    <rect x="140" y="526" width="17" height="17" rx="5" fill="#B6F5CB"/><text x="163" y="539">#B6F5CB</text>
+    <rect x="257" y="526" width="17" height="17" rx="5" fill="#08735B"/><text x="280" y="539">#08735B</text>
+    </g>
+    <text x="22" y="580" font-size="20" font-weight="700" fill="#103B34">Tugma<tspan fill="#08735B">PH</tspan></text>
+    <text x="365" y="579" text-anchor="end" font-size="13" fill="#556272">Light background</text>
+  </g>
+
+  <g transform="translate(448 36)">
+    <rect width="388" height="604" rx="18" fill="#F5F7FA" stroke="#DEE3EB"/>
+    <g clip-path="url(#header)">
+      <rect width="388" height="212" fill="#142B49"/>
+      <circle cx="309" cy="137" r="31" fill="#FFD47A"/><path fill="#29476B" d="M0 179L103 142L158 167L234 139L334 171L388 158V215H0Z"/><path fill="#305786" d="M0 182L62 163L110 183L209 160L306 174L388 147V215H0Z"/><g transform="translate(151 118)"><path d="M-50 45H218V92H-50Z" fill="#4D7197"/><path d="M-50 39H218V45H-50Z" fill="#88A4BF"/><path d="M0 84V33L84 0L168 33V84Z" fill="#254569"/><path d="M-5 33L84 -3L173 33Z" fill="#85A3C4"/><path d="M12 30L84 2L156 30Z" fill="#41658C"/><circle cx="84" cy="20" r="6" fill="#FFD47A"/><path d="M0 37H168M0 78H168M-7 83H175" stroke="#B4CBE1" stroke-width="3"/><path d="M13 40V77M36 40V77M60 40V77M84 40V77M108 40V77M132 40V77M155 40V77" stroke="#96B4D3" stroke-width="8"/><path d="M-42 53H-10M178 53H210M-42 65H-10M178 65H210" stroke="#FFD47A" stroke-width="4" stroke-dasharray="6 6"/></g><path d="M0 199Q74 169 135 206L388 206V218H0Z" fill="#1A3657"/>
+      <path d="M197 114l6 3 6-4m12-13 6 3 6-4m13 13 5 2 5-4" stroke="#FFD47A" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+      <g transform="translate(25 27)"><g fill="none" stroke-width="2.4" stroke-linecap="round"><circle cx="15" cy="15" r="12" stroke="#F6F1E7"/><path d="M24 24L33 33M10 12H20M10 18H17" stroke="#FFD47A"/></g></g>
+      <text x="71" y="55" font-size="31" font-weight="700" fill="#FFFFFF">Comply<tspan fill="#FFD47A">PH</tspan></text>
+      <text x="26" y="86" font-size="15" fill="#FFFFFF">Compliance review</text>
+    </g>
+    <g transform="translate(0 212)">
+      <rect width="388" height="65" fill="#142B49"/>
+      <rect x="22" y="10" width="175" height="40" rx="9" fill="#FFD47A"/>
+      <use href="#grid" x="38" y="21" stroke="#142B49"/>
+      <text x="69" y="35" class="nav" fill="#142B49">Overview</text>
+      <use href="#folder" x="227" y="21" stroke="#FFFFFF"/>
+      <text x="256" y="35" class="nav" fill="#FFFFFF">Documents</text>
+    </g>
+    <text x="22" y="324" font-weight="700" font-size="27" fill="#142B49">Document review</text>
+    <rect x="22" y="347" width="344" height="153" rx="14" fill="#FFF" stroke="#DCE2E8"/>
+    <text x="41" y="383" font-size="16" font-weight="600" fill="#192535">Employment contract</text>
+    <text x="41" y="408" font-size="14" fill="#556272">Section 4   ·   Working hours</text>
+    <rect x="255" y="365" width="90" height="26" rx="13" fill="#FFF1D9"/>
+    <circle cx="269" cy="378" r="3.4" fill="#BC710E"/>
+    <text x="279" y="382" font-size="13" fill="#874807" font-weight="600">Pending</text>
+    <rect x="41" y="437" width="156" height="42" rx="10" fill="#285586"/>
+    <text x="119" y="463" text-anchor="middle" font-size="15" font-weight="600" fill="#FFF">View evidence</text>
+    <g font-size="13" font-weight="600" fill="#425066">
+    <rect x="23" y="526" width="17" height="17" rx="5" fill="#142B49"/><text x="46" y="539">#142B49</text>
+    <rect x="140" y="526" width="17" height="17" rx="5" fill="#FFD47A"/><text x="163" y="539">#FFD47A</text>
+    <rect x="257" y="526" width="17" height="17" rx="5" fill="#285586"/><text x="280" y="539">#285586</text>
+    </g>
+    <text x="22" y="580" font-size="20" font-weight="700" fill="#142B49">Comply<tspan fill="#915706">PH</tspan></text>
+    <text x="365" y="579" text-anchor="end" font-size="13" fill="#556272">Light background</text>
+  </g>
+
+  <g transform="translate(860 36)">
+    <rect width="388" height="604" rx="18" fill="#F7F6FB" stroke="#DEE3EB"/>
+    <g clip-path="url(#header)">
+      <rect width="388" height="212" fill="#302963"/>
+      <circle cx="309" cy="137" r="31" fill="#FFD994"/><path d="M0 189L98 148L156 177L230 143L388 186V215H0Z" fill="#4D448D"/><path fill="#66579F" d="M0 189H63V166H99V184H136V144H170V186H235V160H271V122H301V202H327V147H362V168H388V215H0Z"/><path fill="#9787D6" d="M90 211V180H147V211H170V138H207V211H222V116L257 105V211H281V161H334V211Z"/><path fill="#443E83" d="M90 180L107 188V211H90ZM170 138L183 148V211H170ZM222 116L235 124V211H222ZM281 161L294 171V211H281Z"/><g stroke="#E9E0FF" stroke-width="4" stroke-dasharray="4 6"><path d="M191 150V200M200 150V200M244 124V200M251 124V200M303 172V208M314 172V208M325 172V208"/></g><path d="M0 194Q76 169 156 207H269Q337 180 388 190V216H0Z" fill="#45407C"/>
+      <path d="M197 114l6 3 6-4m12-13 6 3 6-4m13 13 5 2 5-4" stroke="#DBCBFF" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+      <g transform="translate(25 27)"><g transform="scale(.57)"><rect width="62" height="62" rx="18" fill="#DBCBFF"/><path d="M14 18l7 27h7l3-14 4 14h7l7-27h-7l-4 18-4-18h-6l-4 18-4-18z" fill="#302963"/></g></g>
+      <text x="71" y="55" font-size="31" font-weight="700" fill="#FFFFFF">Workforce<tspan fill="#DBCBFF">PH</tspan></text>
+      <text x="26" y="86" font-size="15" fill="#FFFFFF">HR, payroll and employee services</text>
+    </g>
+    <g transform="translate(0 212)">
+      <rect width="388" height="65" fill="#302963"/>
+      <rect x="22" y="10" width="175" height="40" rx="9" fill="#DBCBFF"/>
+      <use href="#grid" x="38" y="21" stroke="#302963"/>
+      <text x="69" y="35" class="nav" fill="#302963">Overview</text>
+      <use href="#folder" x="227" y="21" stroke="#FFFFFF"/>
+      <text x="256" y="35" class="nav" fill="#FFFFFF">Requests</text>
+    </g>
+    <text x="22" y="324" font-weight="700" font-size="27" fill="#302963">Leave review</text>
+    <rect x="22" y="347" width="344" height="153" rx="14" fill="#FFF" stroke="#DCE2E8"/>
+    <text x="41" y="383" font-size="16" font-weight="600" fill="#192535">Vacation leave</text>
+    <text x="41" y="408" font-size="14" fill="#556272">2 working days</text>
+    <rect x="255" y="365" width="90" height="26" rx="13" fill="#FFF1D9"/>
+    <circle cx="269" cy="378" r="3.4" fill="#BC710E"/>
+    <text x="279" y="382" font-size="13" fill="#874807" font-weight="600">Pending</text>
+    <rect x="41" y="437" width="156" height="42" rx="10" fill="#5E48AC"/>
+    <text x="119" y="463" text-anchor="middle" font-size="15" font-weight="600" fill="#FFF">View request</text>
+    <g font-size="13" font-weight="600" fill="#425066">
+    <rect x="23" y="526" width="17" height="17" rx="5" fill="#302963"/><text x="46" y="539">#302963</text>
+    <rect x="140" y="526" width="17" height="17" rx="5" fill="#DBCBFF"/><text x="163" y="539">#DBCBFF</text>
+    <rect x="257" y="526" width="17" height="17" rx="5" fill="#5E48AC"/><text x="280" y="539">#5E48AC</text>
+    </g>
+    <text x="22" y="580" font-size="20" font-weight="700" fill="#302963">Workforce<tspan fill="#5E48AC">PH</tspan></text>
+    <text x="365" y="579" text-anchor="end" font-size="13" fill="#556272">Light background</text>
+  </g>
+</svg>

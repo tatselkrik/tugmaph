@@ -1,0 +1,257 @@
+use super::*;
+#[test]
+fn schedule_evaluate_and_record_offer() {
+    let mut db = Store::open(Path::new(":memory:")).unwrap();
+    let (source, pages, profile) = fixture();
+    let key = db.save(None, &profile, &source, &pages, false).unwrap();
+    let job = db
+        .save_job(
+            None,
+            &Opening {
+                title: "Accounting".into(),
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+    let id = db.apply(job, key.id).unwrap();
+    let mut r = Record {
+        application: id,
+        ..Default::default()
+    };
+    r.data.date = "2027-02-29".into();
+    r.data.time = "12:15".into();
+    assert!(db.save_record(&r).is_err());
+    r.data.date = "2028-02-29".into();
+    r.data.time = "24:00".into();
+    assert!(db.save_record(&r).is_err());
+    r.data.time = "13:30".into();
+    db.save_record(&r).unwrap();
+    assert!(db.save_record(&r).is_err());
+    let mut edit = db.records().unwrap().remove(0);
+    edit.data.state = 1;
+    assert!(db.save_record(&edit).is_err());
+    edit.data.notes = "Handled the sample ledger correctly.".into();
+    db.save_record(&edit).unwrap();
+    assert!(db.save_record(&edit).is_err());
+    assert_eq!(db.records().unwrap()[0].data.notes, edit.data.notes);
+    r.offer = true;
+    assert!(db.save_record(&r).is_err());
+    r.data.terms = "Fictional monthly terms".into();
+    db.save_record(&r).unwrap();
+    assert!(db.save_record(&r).is_err());
+    let mut offer = db.records().unwrap().into_iter().find(|r| r.offer).unwrap();
+    offer.data.state = 2;
+    db.save_record(&offer).unwrap();
+    assert_eq!(db.records().unwrap().len(), 2);
+    assert_eq!(db.applications().unwrap()[0].stage, 0);
+    db.move_stage(db.applications().unwrap()[0].key, 4).unwrap();
+    let hire = [
+        db.applications().unwrap()[0].key,
+        db.jobs().unwrap()[0].key,
+        key,
+    ];
+    db.verify_hire(hire).unwrap();
+    db.archive(key, true).unwrap();
+    assert!(db.verify_hire(hire).is_err());
+    assert!(db.records().unwrap().is_empty());
+    db.remove(db.list().unwrap()[0].key).unwrap();
+    assert_eq!(
+        db.0.query_row("SELECT count(*) FROM records", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}
+#[test]
+fn review_is_human_recorded_versioned_and_never_moves_stages() {
+    let mut db = Store::open(Path::new(":memory:")).unwrap();
+    let (source, pages, profile) = fixture();
+    let key = db.save(None, &profile, &source, &pages, false).unwrap();
+    let opening = Opening {
+        title: "Finance".into(),
+        requirements: "Payroll\nReporting".into(),
+        ..Default::default()
+    };
+    let job = db.save_job(None, &opening, false).unwrap();
+    let id = db.apply(job, key.id).unwrap();
+    let a = db.applications().unwrap()[0].key;
+    assert!(db.checks(id).unwrap().is_none());
+    let review = Checks {
+        profile_revision: 1,
+        job_revision: 1,
+        results: vec![1, 2],
+    };
+    db.save_checks(a, &review).unwrap();
+    assert_eq!(db.checks(id).unwrap().unwrap().results, [1, 2]);
+    assert!(db.save_checks(a, &review).is_err());
+    assert_eq!(db.history(id).unwrap().len(), 1);
+    let a = db.applications().unwrap().remove(0);
+    assert_eq!(a.stage, 0);
+    db.save(Some(key), &profile, &source, &pages, false)
+        .unwrap();
+    assert!(db.save_checks(a.key, &review).is_err());
+}
+
+#[test]
+fn migrate_v1_and_manage_applications() {
+    let path = std::env::temp_dir().join(format!(
+        "tugmaph-v1-{}-{}.sqlite3",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut old = Store(Connection::open(&path).unwrap());
+    old.0.execute_batch(include_str!("schema.sql")).unwrap();
+    let (source, pages, profile) = fixture();
+    let key = old.save(None, &profile, &source, &pages, false).unwrap();
+    drop(old);
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(db.load(key).unwrap().profile, profile);
+    assert!(db.save_job(None, &Opening::default(), false).is_err());
+    let mut job = Opening {
+        title: "Retail assistant".into(),
+        location: "Iloilo".into(),
+        ..Default::default()
+    };
+    let first = db.save_job(None, &job, false).unwrap();
+    let k = db.jobs().unwrap()[0].key;
+    let a = db.apply(first, key.id).unwrap();
+    assert!(
+        db.verify_hire([Key { id: a, revision: 1 }, k, key])
+            .is_err()
+    );
+    assert!(db.apply(first, key.id).is_err());
+    job.title = "Payroll clerk".into();
+    let second = db.save_job(None, &job, false).unwrap();
+    db.apply(second, key.id).unwrap();
+    let app = db
+        .applications()
+        .unwrap()
+        .into_iter()
+        .find(|v| v.key.id == a)
+        .unwrap();
+    db.move_stage(app.key, 1).unwrap();
+    assert!(db.move_stage(app.key, 2).is_err());
+    assert_eq!(
+        db.history(a)
+            .unwrap()
+            .iter()
+            .map(|x| x.1)
+            .collect::<Vec<_>>(),
+        [1, 0]
+    );
+    db.save_job(Some(k), &job, true).unwrap();
+    assert!(db.save_job(Some(k), &job, false).is_err());
+    assert!(db.move_stage(Key { id: a, revision: 2 }, 4).is_err());
+    db.archive(key, true).unwrap();
+    assert!(db.applications().unwrap().is_empty());
+    db.archive(db.list().unwrap()[0].key, false).unwrap();
+    drop(db);
+    let db = Store::open(&path).unwrap();
+    assert_eq!(db.applications().unwrap().len(), 2);
+    assert_eq!(db.history(a).unwrap().len(), 2);
+    db.archive(db.list().unwrap()[0].key, true).unwrap();
+    db.remove(db.list().unwrap()[0].key).unwrap();
+    assert!(db.history(a).unwrap().is_empty());
+    assert!(db.applications().unwrap().is_empty());
+    assert_eq!(db.jobs().unwrap().len(), 2);
+    db.0.execute_batch("PRAGMA user_version=999;").unwrap();
+    drop(db);
+    assert!(Store::open(&path).is_err());
+    std::fs::remove_file(path).unwrap();
+}
+use crate::parser::fields::suggest;
+fn fixture() -> (Source, Vec<PageData>, Profile) {
+    let text = "Luz Gomez\nluz@example.org\n09171234567\nIloilo City\nSkills\nPayroll";
+    let source = Source::from_saved("txt".into(), text.as_bytes().to_vec()).unwrap();
+    let pages = vec![PageData {
+        lines: text.lines().map(String::from).collect(),
+        ..Default::default()
+    }];
+    let profile = Profile::from_fields(&suggest(&pages), &source);
+    (source, pages, profile)
+}
+#[test]
+fn database_restart_search_edit_archive_restore_and_removal() {
+    let (source, pages, mut profile) = fixture();
+    let dir = std::env::temp_dir().join(format!(
+        "tugmaph-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("fictional.sqlite3");
+    let key = Store::open(&path)
+        .unwrap()
+        .save(None, &profile, &source, &pages, false)
+        .unwrap();
+    let raw = std::fs::read(&path).unwrap();
+    assert!(!raw.windows(9).any(|w| w == b"Luz Gomez"));
+    let mut db = Store::open(&path).unwrap();
+    let list = db.list().unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(list[0].matches("gomez payroll"));
+    assert!(list[0].matches("+63 917-123-4567"));
+    assert!(!list[0].matches("gomez cebu"));
+    let item = db.load(key).unwrap();
+    assert_eq!(item.source.bytes(), source.bytes());
+    assert_eq!(item.pages[0].lines, pages[0].lines);
+    assert_eq!(item.profile, profile);
+    profile.values[3] = "Cebu City".into();
+    let edited = db
+        .save(Some(key), &profile, &source, &pages, false)
+        .unwrap();
+    assert_eq!(db.load(edited).unwrap().profile, profile);
+    assert_eq!(
+        db.save(Some(key), &profile, &source, &pages, false),
+        Err(CONFLICT)
+    );
+    assert!(db.remove(edited).is_err());
+    db.archive(edited, true).unwrap();
+    let archived = db.list().unwrap().remove(0);
+    assert!(archived.archived);
+    db.archive(archived.key, false).unwrap();
+    let active = db.list().unwrap().remove(0);
+    assert!(!active.archived);
+    db.archive(active.key, true).unwrap();
+    db.remove(db.list().unwrap()[0].key).unwrap();
+    drop(db);
+    assert!(Store::open(&path).unwrap().list().unwrap().is_empty());
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+#[test]
+fn invalid_input_duplicate_contacts_and_atomic_failure() {
+    let mut db = Store::open(Path::new(":memory:")).unwrap();
+    let (source, pages, mut profile) = fixture();
+    assert!(
+        db.save(None, &profile, &Source::example(), &pages, false)
+            .is_err()
+    );
+    db.save(None, &profile, &source, &pages, false).unwrap();
+    profile.values[1].clear();
+    profile.values[2] = "+63 917 123 4567".into();
+    assert_eq!(
+        db.save(None, &profile, &source, &pages, false),
+        Err(DUPLICATE)
+    );
+    db.save(None, &profile, &source, &pages, true).unwrap();
+    for (i, bad) in [(2, "0"), (1, "abc@."), (0, "   ")] {
+        let mut p = profile.clone();
+        p.values[i] = bad.into();
+        assert!(db.save(None, &p, &source, &pages, true).is_err());
+    }
+    assert_eq!(db.list().unwrap().len(), 2);
+    db.0.execute_batch("PRAGMA query_only=ON").unwrap();
+    assert!(db.save(None, &profile, &source, &pages, true).is_err());
+    db.0.execute_batch("PRAGMA query_only=OFF").unwrap();
+    assert_eq!(db.list().unwrap().len(), 2);
+    db.0.execute_batch("UPDATE applicants SET profile=x'ffff'")
+        .unwrap();
+    assert!(db.list().is_err());
+}

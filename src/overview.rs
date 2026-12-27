@@ -1,61 +1,14 @@
-use super::{samples::*, shell::link, *};
+use super::{directory::cell, hiring::STAGES, shell::link, *};
 
-fn sparkline(p: &Painter, r: Rect, data: &[f32], t: Tone) {
-    let mut points = vec![];
-    let mut mesh = Mesh::default();
-    for i in 0..=(data.len() - 1) * 8 {
-        let u = i as f32 / 8.;
-        let j = u.floor() as usize;
-        let f = u.fract();
-        let z = data[j] + (data[(j + 1).min(data.len() - 1)] - data[j]) * f * f * (3. - 2. * f);
-        let point = pos2(
-            r.left() + r.width() * u / (data.len() - 1) as f32,
-            r.bottom() - z * r.height() / 10.,
-        );
-        points.push(point);
-        mesh.colored_vertex(point, t.2.gamma_multiply(0.26));
-        mesh.colored_vertex(pos2(point.x, r.bottom()), t.2.gamma_multiply(0.01));
-        let a = i as u32 * 2;
-        if i > 0 {
-            mesh.add_triangle(a - 2, a - 1, a);
-            mesh.add_triangle(a, a - 1, a + 1);
-        }
-    }
-    p.add(Shape::mesh(mesh));
-    p.add(Shape::line(points, Stroke::new(2.2, t.2)));
-}
-fn metrics(p: &Painter, r: Rect) {
+fn metrics(p: &Painter, r: Rect, app: &TugmaPh, counts: &[usize; 5]) {
     let w = (r.width() - 45.) / 4.;
-    let total = JOBS.iter().map(|j| j.3).sum::<usize>();
-    for (i, (title, value, icon, tone, data)) in [
-        (
-            "Open roles",
-            JOBS.len(),
-            Icon::Bag,
-            TEAL,
-            [2., 2., 5., 4., 4., 7., 7., 9.],
-        ),
-        (
-            "Applicants",
-            total,
-            Icon::People,
-            BLUE,
-            [2., 4., 3., 6., 4., 8., 6., 10.],
-        ),
-        (
-            "Interviews",
-            STAGES[2].1,
-            Icon::Calendar,
-            PURPLE,
-            [1., 5., 3., 4., 8., 5., 7., 9.],
-        ),
-        (
-            "Offers",
-            STAGES[3].1,
-            Icon::Mail,
-            GOLD,
-            [2., 2., 5., 3., 3., 7., 6., 9.],
-        ),
+    let n = app.directory.rows.iter().filter(|a| !a.archived).count();
+    let openings = app.hiring.jobs.iter().filter(|j| !j.closed).count();
+    for (i, (title, value, glyph, tone, note)) in [
+        ("Open roles", openings, Icon::Bag, TEAL, "Recruiting"),
+        ("Applicants", n, Icon::People, BLUE, "Active"),
+        ("Interview", counts[2], Icon::Calendar, PURPLE, "In stage"),
+        ("Offers", counts[3], Icon::Mail, GOLD, "In stage"),
     ]
     .iter()
     .enumerate()
@@ -63,19 +16,21 @@ fn metrics(p: &Painter, r: Rect) {
         let x = r.left() + i as f32 * (w + 15.);
         let y = r.top();
         panel(p, area(x, y, w, 112.));
-        tile(p, x + 33., y + 33., *icon, *tone);
+        tile(p, x + 33., y + 33., *glyph, *tone);
         strong(p, x + 60., y + 32., title, 14.5, BODY);
         strong(p, x + 18., y + 78., &value.to_string(), 33., INK);
-        let sw = (w * 0.48).min(126.);
-        sparkline(p, area(x + w - sw - 18., y + 60., sw, 34.), data, *tone);
+        if w > 180. && *value < 10000 {
+            pill(p, x + w - 111., y + 78., note, *tone);
+        }
     }
 }
-
 // Each strip joins adjacent stage heights with a smooth transition.
-fn funnel(p: &Painter, r: Rect) {
+fn funnel(p: &Painter, r: Rect, counts: &[usize; 5]) {
     let w = r.width() / 5.;
-    let height = |i: usize| 7. + 34. * STAGES[i].1 as f32 / STAGES[0].1 as f32;
-    for (i, (title, n, t)) in STAGES.iter().enumerate() {
+    let height =
+        |i: usize| 7. + 34. * counts[i] as f32 / (*counts.iter().max().unwrap()).max(1) as f32;
+    for (i, (title, t)) in STAGES[..5].iter().enumerate() {
+        let n = counts[i];
         let x = r.left() + w * i as f32;
         let cy = r.bottom() - 44.;
         let mut mesh = Mesh::default();
@@ -112,36 +67,6 @@ fn funnel(p: &Painter, r: Rect) {
     }
 }
 
-pub fn table(p: &Painter, r: Rect, rows: usize) {
-    let width = r.width();
-    let cols = [22., width * 0.295, width * 0.54, width * 0.73, width - 92.];
-    fill(
-        p,
-        area(r.left() + 1., r.top(), width - 2., 34.),
-        0,
-        c(0xf6f9f8),
-    );
-    for (i, title) in ["Applicant", "Position", "Stage", "Source", "Applied"]
-        .iter()
-        .enumerate()
-    {
-        strong(p, r.left() + cols[i], r.top() + 16., title, 13., DIM);
-    }
-    let h = (r.height() - 38.) / rows as f32;
-    for (i, a) in PEOPLE.iter().take(rows).enumerate() {
-        let y = r.top() + 34. + h * (i as f32 + 0.5);
-        let x = |j: usize| r.left() + cols[j];
-        avatar(p, x(0) + 17., y, a.initials, a.color);
-        strong(p, x(0) + 46., y, a.name, 14.5, INK);
-        label(p, x(1), y, JOBS[a.job].0, 14., BODY);
-        pill(p, x(2), y, STAGES[a.stage].0, STAGES[a.stage].2);
-        label(p, x(3), y, a.source, 14., BODY);
-        label(p, x(4), y, a.applied, 14., DIM);
-        if i + 1 < rows {
-            rule(p, x(0), y + h / 2., width - 44.)
-        }
-    }
-}
 impl TugmaPh {
     fn section(&mut self, ui: &Ui, r: Rect, title: &str, target: Page) {
         let p = ui.painter();
@@ -170,28 +95,141 @@ impl TugmaPh {
         let x = r.left();
         let y = r.top();
         let w = r.width();
-        metrics(p, r);
-        let gap = 17.;
-        let split = (w * 0.35).max(285.);
-        let left = area(x, y + 129., w - gap - split, 224.);
+
+        if let Some(e) = self.hiring.error {
+            label(p, x, y + 40., e, 14., ROSE.0);
+            if resume::button(ui, area(x, y + 78., 120., 40.), "Retry", true) {
+                self.hiring.refresh(&mut self.directory)
+            }
+            return;
+        }
+        let counts =
+            std::array::from_fn(|i| self.hiring.apps.iter().filter(|a| a.stage == i).count());
+        metrics(p, r, self, &counts);
+        let split = (w * 0.35).max(270.);
+        let left = area(x, y + 129., w - 17. - split, 224.);
         let side = area(r.right() - split, left.top(), split, left.height());
         self.section(ui, left, "Hiring pipeline", Pipeline);
-        funnel(p, area(x + 18., left.top() + 55., left.width() - 36., 150.));
-        self.section(ui, side, "Today’s interviews", Interviews);
-        for (i, (time, index, _)) in MEETINGS.iter().enumerate() {
+        if counts.iter().sum::<usize>() == 0 {
+            mid(
+                p,
+                left.center().x,
+                left.center().y,
+                "No current applications",
+                15.,
+                DIM,
+            );
+        } else {
+            funnel(
+                p,
+                area(x + 18., left.top() + 55., left.width() - 36., 150.),
+                &counts,
+            );
+        }
+        self.section(ui, side, "Open roles", Jobs);
+        let mut jobs = self.hiring.jobs.iter().filter(|j| !j.closed).peekable();
+        if jobs.peek().is_none() {
+            mid(
+                p,
+                side.center().x,
+                side.center().y,
+                "No open jobs",
+                15.,
+                DIM,
+            );
+        }
+        for (i, j) in jobs.take(3).enumerate() {
             let cy = side.top() + 76. + 55. * i as f32;
-            let a = &PEOPLE[*index];
-            let start = side.left() + 21.;
-            strong(p, start, cy, time, 13., BODY);
-            fill(p, area(start + 70., cy - 16., 3., 32.), 2, a.color.2);
-            strong(p, start + 87., cy - 10., a.name, 14.5, INK);
-            label(p, start + 87., cy + 10., JOBS[a.job].0, 13., DIM);
-            if split > 315. {
-                avatar(p, side.right() - 39., cy, a.initials, a.color);
-            }
+            let n = self
+                .hiring
+                .apps
+                .iter()
+                .filter(|a| a.job == j.key.id)
+                .count();
+            fill(
+                p,
+                area(side.left() + 21., cy - 17., 4., 34.),
+                2,
+                [TEAL, BLUE, PURPLE][i].2,
+            );
+            cell(
+                p,
+                side.left() + 39.,
+                cy - 11.,
+                split - 96.,
+                &j.details.title,
+                true,
+            );
+            cell(
+                p,
+                side.left() + 39.,
+                cy + 11.,
+                split - 96.,
+                &j.details.location,
+                false,
+            );
+            right(p, side.right() - 22., cy, &n.to_string(), 15., GREEN);
         }
         let recent = area(x, y + 370., w, 278.);
         self.section(ui, recent, "Recent applicants", Applicants);
-        table(p, area(x, recent.top() + 54., w, 224.), 4);
+        let cols = [22., w * 0.30, w * 0.55, w * 0.75, w - 112.];
+        fill(p, area(x + 1., recent.top() + 54., w - 2., 34.), 0, BG);
+        for (i, title) in ["Applicant", "Latest role", "Stage", "Résumé", "Updated"]
+            .iter()
+            .enumerate()
+        {
+            strong(p, x + cols[i], recent.top() + 70., title, 13., DIM);
+        }
+        if self.directory.rows.iter().all(|e| e.archived) {
+            mid(
+                p,
+                recent.center().x,
+                recent.top() + 170.,
+                "Import a résumé and save the profile to get started.",
+                15.,
+                DIM,
+            );
+        }
+        for (i, row) in self
+            .directory
+            .rows
+            .iter()
+            .filter(|e| !e.archived)
+            .take(4)
+            .enumerate()
+        {
+            let y = recent.top() + 111. + i as f32 * 46.;
+            let a = self.hiring.apps.iter().find(|a| a.person == row.key.id);
+            let name = &row.profile.values[0];
+            let initials: String = name
+                .split_whitespace()
+                .take(2)
+                .filter_map(|s| s.chars().next())
+                .collect();
+            avatar(p, x + 39., y, &initials, [TEAL, BLUE, PURPLE, GOLD][i]);
+            cell(p, x + 68., y, cols[1] - 80., name, true);
+            let title = a
+                .and_then(|ap| self.hiring.jobs.iter().find(|j| j.key.id == ap.job))
+                .map_or("Unassigned", |j| j.details.title.as_str());
+            cell(p, x + cols[1], y, cols[2] - cols[1] - 12., title, false);
+            if let Some(a) = a {
+                let (title, t) = STAGES[a.stage];
+                pill(p, x + cols[2], y, title, t);
+            } else {
+                label(p, x + cols[2], y, "—", 14., DIM)
+            }
+            label(
+                p,
+                x + cols[3],
+                y,
+                &row.profile.ext.to_uppercase(),
+                14.,
+                BODY,
+            );
+            label(p, x + cols[4], y, &row.updated, 13., DIM);
+            if i < 3 {
+                rule(p, x + 22., y + 23., w - 44.)
+            }
+        }
     }
 }

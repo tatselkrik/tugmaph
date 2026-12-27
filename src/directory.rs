@@ -1,0 +1,357 @@
+use super::{
+    resume::{button, pane},
+    storage::{Entry, Key, Store},
+    *,
+};
+
+#[derive(Default)]
+pub struct Directory {
+    db: Option<Store>,
+    pub rows: Vec<Entry>,
+    query: String,
+    archived: bool,
+    remove: Option<Key>,
+    pub error: Option<&'static str>,
+    note: Option<&'static str>,
+    loaded: bool,
+}
+impl Directory {
+    pub fn connection(&self) -> Result<&Store, &'static str> {
+        self.db
+            .as_ref()
+            .ok_or("Open the applicant directory and refresh.")
+    }
+    pub fn store(&mut self) -> Result<&mut Store, &'static str> {
+        if self.db.is_none() {
+            self.db = Some(if cfg!(any(test, feature = "preview")) {
+                Store::open(std::path::Path::new(":memory:"))?
+            } else {
+                Store::local()?
+            });
+        }
+        Ok(self.db.as_mut().unwrap())
+    }
+    pub fn refresh(&mut self) {
+        self.loaded = true;
+        self.remove = None;
+        self.note = None;
+        self.error = None;
+        match self.store().and_then(|s| s.list()) {
+            Ok(rows) => self.rows = rows,
+            Err(e) => {
+                self.error = Some(e);
+                self.rows.clear();
+            }
+        }
+    }
+    pub fn saved(&mut self) {
+        self.archived = false;
+        self.query.clear();
+        self.refresh();
+        self.note = Some("Applicant saved");
+    }
+    fn change(&mut self, key: Key, remove: bool) {
+        let archived = !self.archived;
+        let result = self.store().and_then(|db| {
+            if remove {
+                db.remove(key)
+            } else {
+                db.archive(key, archived)
+            }
+        });
+        self.refresh();
+        match result {
+            Ok(()) => {
+                self.note = Some(if remove {
+                    "Profile deleted"
+                } else if archived {
+                    "Profile archived"
+                } else {
+                    "Profile restored"
+                })
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+    pub fn show(&mut self, ui: &mut Ui, r: Rect, review: &resume::Review) -> Option<Key> {
+        if !self.loaded {
+            self.refresh()
+        }
+        let (x, y, w) = (r.left(), r.top(), r.width());
+        let p = ui.painter().clone();
+        if let Some(k) = self.remove {
+            panel(&p, area(x, y, w, 212.));
+            strong(&p, x + 24., y + 34., "Delete archived applicant?", 20., INK);
+            if let Some(row) = self.rows.iter().find(|row| row.key == k) {
+                cell(&p, x + 24., y + 70., w - 48., &row.profile.values[0], true);
+            }
+            label(
+                &p,
+                x + 24.,
+                y + 106.,
+                "This deletes the profile, résumé copy and application history. The original file stays unchanged.",
+                14.,
+                BODY,
+            );
+            if button(
+                ui,
+                area(x + 24., y + 145., 132., 40.),
+                "Keep archived",
+                true,
+            ) {
+                self.remove = None;
+            }
+            if button(
+                ui,
+                area(x + 170., y + 145., 148., 40.),
+                "Delete permanently",
+                false,
+            ) {
+                self.change(k, true);
+            }
+            return None;
+        }
+        let top = area(x, y, w, 634.);
+        panel(&p, top);
+        let active = self.rows.iter().filter(|a| !a.archived).count();
+        let mut tx = x + 23.;
+        for (archived, title, n) in [
+            (false, "Active", active),
+            (true, "Archived", self.rows.len() - active),
+        ] {
+            let name = format!("{title}   {n}");
+            let b = area(tx, y + 17., if archived { 128. } else { 112. }, 36.);
+            let resp = shell::link(ui, b, ("filter", archived), title);
+            if resp.clicked() {
+                self.archived = archived;
+                self.note = None
+            }
+            let selected = archived == self.archived;
+            if selected || resp.hovered() {
+                fill(&p, b, 9, if selected { TEAL.1 } else { BG })
+            }
+            mid(
+                &p,
+                b.center().x,
+                b.center().y,
+                &name,
+                14.,
+                if selected { GREEN } else { DIM },
+            );
+            tx += b.width() + 6.;
+        }
+        if let Some(s) = self.note {
+            pill(&p, r.right() - 262., y + 35., s, TEAL)
+        }
+        if button(
+            ui,
+            area(r.right() - 106., y + 18., 84., 34.),
+            "Refresh",
+            false,
+        ) {
+            self.refresh()
+        }
+        let rect = area(x + 22., y + 68., w - 44., 42.);
+        let search = ui.place(
+            rect,
+            TextEdit::singleline(&mut self.query)
+                .id_salt("directory-query")
+                .hint_text("Search by name, contact, location or skill")
+                .font(font(15., "regular"))
+                .text_color(INK)
+                .char_limit(160)
+                .frame(
+                    Frame::new()
+                        .inner_margin(Margin::symmetric(14, 10))
+                        .corner_radius(9)
+                        .fill(BG)
+                        .stroke(Stroke::new(1., EDGE)),
+                )
+                .desired_width(rect.width() - 30.),
+        );
+        if search.has_focus() {
+            p.rect_stroke(search.rect, 9, Stroke::new(1.5, GREEN), StrokeKind::Inside);
+        }
+        let q = self.query.trim().to_lowercase();
+        let rows: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|row| row.archived == self.archived && row.matches(&q))
+            .collect();
+        let a = x + 22.;
+        let city = x + w * 0.375;
+        let format = x + w * 0.60;
+        let actions = r.right() - 194.;
+        let wide = w >= 872.;
+        fill(&p, area(x + 1., y + 128., w - 2., 40.), 0, BG);
+        strong(&p, a, y + 148., "Applicant", 13., DIM);
+        strong(&p, city, y + 148., "Location", 13., DIM);
+        if wide {
+            strong(&p, format, y + 148., "Résumé", 13., DIM);
+        }
+        strong(&p, actions + 12., y + 148., "Actions", 13., DIM);
+        if let Some(message) = self.error {
+            mid(&p, r.center().x, y + 285., message, 14., ROSE.0);
+            return None;
+        }
+        if rows.is_empty() {
+            let cx = r.center().x;
+            dot(&p, cx, y + 298., 35., TEAL.1);
+            icon(&p, Icon::People, cx, y + 298., 32., GREEN);
+            let (headline, details) = if !q.is_empty() {
+                (
+                    "No matching applicants",
+                    "Try a shorter search or switch lists.",
+                )
+            } else if self.archived {
+                (
+                    "No archived profiles",
+                    "Archived applicants can be restored here.",
+                )
+            } else {
+                (
+                    "Your directory is ready",
+                    "Import a résumé, review the details and choose Save applicant.",
+                )
+            };
+            mid(&p, cx, y + 371., headline, 21., INK);
+            mid(&p, cx, y + 409., details, 15., DIM);
+            if !q.is_empty()
+                && button(
+                    ui,
+                    area(cx - 66., y + 450., 132., 38.),
+                    "Clear search",
+                    false,
+                )
+            {
+                self.query.clear()
+            }
+            return None;
+        }
+        let mut open = None;
+        let mut change = None;
+        let mut child = pane(ui, area(x + 1., y + 168., w - 2., 409.));
+        child.spacing_mut().item_spacing.y = 0.;
+        ScrollArea::vertical()
+            .id_salt(("directory", self.archived))
+            .show_rows(&mut child, 81., rows.len(), |ui, range| {
+                for i in range {
+                    let row = rows[i];
+                    let (b, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 81.), Sense::hover());
+                    let p = ui.painter();
+                    let v = &row.profile.values;
+                    let cy = b.center().y;
+                    let initials: String = v[0]
+                        .split_whitespace()
+                        .take(2)
+                        .filter_map(|s| s.chars().next())
+                        .collect();
+                    avatar(
+                        p,
+                        a + 17.,
+                        cy,
+                        &initials,
+                        [TEAL, BLUE, PURPLE, GOLD][row.key.id as usize % 4],
+                    );
+                    cell(p, a + 46., cy - 11., city - a - 62., &v[0], true);
+                    let detail = if !v[1].is_empty() {
+                        &v[1]
+                    } else if !v[2].is_empty() {
+                        &v[2]
+                    } else {
+                        "No contact details"
+                    };
+                    cell(p, a + 46., cy + 11., city - a - 62., detail, false);
+                    let width = if wide { format } else { actions } - city - 12.;
+                    cell(
+                        p,
+                        city,
+                        cy - 11.,
+                        width,
+                        if v[3].is_empty() { "—" } else { &v[3] },
+                        true,
+                    );
+                    cell(
+                        p,
+                        city,
+                        cy + 11.,
+                        width,
+                        &format!("Updated {}", row.updated),
+                        false,
+                    );
+                    if wide {
+                        icon(p, Icon::File, format + 8., cy, 17., GREEN);
+                        strong(
+                            p,
+                            format + 24.,
+                            cy,
+                            &row.profile.ext.to_ascii_uppercase(),
+                            13.,
+                            BODY,
+                        );
+                    }
+                    rule(p, a, b.bottom() - 1., w - 44.);
+                    for (j, text) in if self.archived {
+                        ["Restore", "Delete"]
+                    } else {
+                        ["Open", "Archive"]
+                    }
+                    .iter()
+                    .enumerate()
+                    {
+                        let rect = area(actions + j as f32 * 83., cy - 17., 78., 34.);
+                        let resp = shell::link(ui, rect, (row.key.id, text), text);
+                        let tone = if *text == "Delete" { ROSE } else { TEAL };
+                        if resp.hovered() || j == 0 {
+                            fill(p, rect, 8, tone.1)
+                        }
+                        mid(p, rect.center().x, cy, text, 13.5, tone.0);
+                        if resp.clicked() && !review.busy() {
+                            match *text {
+                                "Open" => open = Some(row.key),
+                                _ if review.current_id() == Some(row.key.id) => {
+                                    self.note = Some("Close review first")
+                                }
+                                "Delete" => self.remove = Some(row.key),
+                                _ => change = Some(row.key),
+                            }
+                        }
+                    }
+                }
+            });
+        rule(&p, a, y + 578., w - 44.);
+        icon(&p, Icon::Monitor, a + 10., y + 605., 18., DIM);
+        label(
+            &p,
+            a + 30.,
+            y + 605.,
+            "Saved locally under this Windows account",
+            13.,
+            DIM,
+        );
+        right(
+            &p,
+            r.right() - 24.,
+            y + 605.,
+            &format!("{} matching", rows.len()),
+            13.,
+            DIM,
+        );
+        if let Some(k) = change {
+            self.change(k, false)
+        }
+        open
+    }
+}
+pub fn cell(p: &Painter, x: f32, y: f32, width: f32, s: &str, bold: bool) {
+    let clipped = p.with_clip_rect(
+        p.clip_rect()
+            .intersect(area(x, y - 11., width.max(1.), 22.)),
+    );
+    if bold {
+        strong(&clipped, x, y, s, 14.5, INK)
+    } else {
+        label(&clipped, x, y, s, 13., DIM)
+    }
+}

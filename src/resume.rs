@@ -1,150 +1,910 @@
-use super::{samples::PEOPLE, *};
+use super::{
+    directory::Directory,
+    parser::{
+        PageData, Source,
+        fields::{self, Field},
+    },
+    storage::{DUPLICATE, Key, Profile, Saved},
+    *,
+};
+use std::{
+    sync::Arc,
+    thread::{self, JoinHandle},
+};
 
-// This miniature and the adjacent fields are both hand-authored sample content.
-fn document(p: &Painter, r: Rect) {
-    let k = (r.width() / 400.).min(1.);
-    let x = r.center().x - 200. * k;
-    let y = r.top();
-    let plum = c(0x352454);
-    let orange = c(0xff744e);
-    let sand = c(0xffedcf);
-    let lilac = c(0xc3acf7);
-    let left = |a: f32| x + a * k;
-    let sheet = area(x, y, 400. * k, 463.);
-    fill(
-        p,
-        sheet.expand(1.).translate(vec2(0., 3.)),
-        2,
-        Color32::from_black_alpha(14),
-    );
-    fill(p, sheet, 0, c(0xfffcf6));
-    fill(p, area(x, y, 400. * k, 113.), 0, plum);
-    let art = &p.with_clip_rect(area(left(239.), y, 161. * k, 113.));
-    dot(art, left(384.), y + 22., 78. * k, orange);
-    dot(art, left(303.), y + 100., 59. * k, lilac);
-    dot(art, left(303.), y + 100., 29. * k, plum);
-    for i in 0..14 {
-        let a = i as f32 * std::f32::consts::PI / 7.;
-        let offset = Vec2::angled(a);
-        art.line_segment(
-            [
-                pos2(left(348.), y + 62.) + offset * 7. * k,
-                pos2(left(348.), y + 62.) + offset * 31. * k,
-            ],
-            Stroke::new(3. * k, sand),
-        );
-    }
-    strong(p, left(22.), y + 42., "Mika Reyes", 32. * k, PAPER);
-    strong(p, left(24.), y + 81., "GRAPHIC DESIGNER", 13. * k, sand);
-    fill(p, area(x, y + 113., 133. * k, 350.), 0, sand);
-    let size = 12.5 * k;
-    for (at, title, values) in [
-        (141., "LOCATION", &["Bacolod City"][..]),
-        (
-            210.,
-            "SKILLS",
-            &["Brand identity", "Packaging", "Illustration"][..],
-        ),
-        (317., "TOOLS", &["Illustrator", "Figma"][..]),
-        (401., "LANGUAGES", &["English, Filipino"][..]),
-    ] {
-        strong(p, left(17.), y + at, title, 11.5 * k, plum);
-        for (i, value) in values.iter().enumerate() {
-            label(
-                p,
-                left(17.),
-                y + at + 23. + i as f32 * 20.,
-                value,
-                size,
-                plum,
-            );
+#[derive(Clone, Copy)]
+enum Action {
+    Open(Key),
+    Pick,
+    Clear,
+    Retry,
+    Sample,
+}
+
+struct Document {
+    saved: Option<(Key, Profile)>,
+    text_only: bool,
+    source: Arc<Source>,
+    pages: Vec<PageData>,
+    fields: Vec<Field>,
+    page: usize,
+    text: bool,
+    zoom: bool,
+    highlight: Vec<(usize, usize)>,
+    jump: bool,
+    texture: Option<(usize, TextureHandle)>,
+}
+impl Document {
+    fn new(source: Arc<Source>, pages: Vec<PageData>) -> Self {
+        let fields = fields::suggest(&pages);
+        Self {
+            saved: None,
+            text_only: false,
+            source,
+            pages,
+            fields,
+            page: 0,
+            text: false,
+            zoom: false,
+            highlight: vec![],
+            jump: false,
+            texture: None,
         }
     }
-    for (at, name) in [(141., "EXPERIENCE"), (357., "EDUCATION")] {
-        fill(p, area(left(152.), y + at - 6., 4., 14.), 1, orange);
-        strong(p, left(164.), y + at, name, 12. * k, plum);
+    fn edited(&self) -> bool {
+        if let Some((_, saved)) = &self.saved {
+            return self
+                .fields
+                .iter()
+                .zip(&saved.values)
+                .any(|(f, v)| &f.value != v);
+        }
+        self.fields.iter().any(|f| f.value != f.original)
     }
-    for (at, title, place, period) in [
-        (
-            175.,
-            "Graphic Designer",
-            "Luntian Design Co.",
-            "2023 – Present",
-        ),
-        (260., "Junior Designer", "Papel Studio", "2021 – 2023"),
-        (390., "BA Multimedia Arts", "West Bay College", "2021"),
-    ] {
-        strong(p, left(152.), y + at, title, 15. * k, plum);
-        label(p, left(152.), y + at + 21., place, size, plum);
-        label(p, left(152.), y + at + 41., period, size, DIM);
+    fn reopen(key: Key, mut saved: Saved) -> Self {
+        let visual = matches!(saved.source.ext.as_str(), "pdf" | "png" | "jpg" | "jpeg");
+        let mut text_only = false;
+        if visual {
+            match saved.source.import(false) {
+                Ok(pages) if pages.len() == saved.pages.len() => {
+                    for (page, render) in saved.pages.iter_mut().zip(pages) {
+                        page.width = render.width;
+                        page.height = render.height;
+                        page.rgba = render.rgba;
+                    }
+                }
+                _ => text_only = true,
+            }
+        }
+        let mut doc = Self::new(Arc::new(saved.source), saved.pages);
+        for (f, v) in doc.fields.iter_mut().zip(&saved.profile.values) {
+            f.value.clone_from(v)
+        }
+        doc.saved = Some((key, saved.profile));
+        doc.text_only = text_only;
+        doc
     }
 }
-pub fn show(p: &Painter, r: Rect) {
-    let x = r.left();
-    let y = r.top();
-    let w = (r.width() - 18.) * 0.5;
-    let b = x + w + 18.;
-    panel(p, area(x, y, w, 562.));
-    panel(p, area(b, y, w, 562.));
-    icon(p, Icon::File, x + 32., y + 30., 20., GREEN);
-    strong(p, x + 53., y + 29., "Original résumé", 17., INK);
-    right(p, x + w - 22., y + 30., "1 of 1", 13., DIM);
-    fill(p, area(x + 1., y + 59., w - 2., 484.), 0, c(0xf1f4f3));
-    fill(p, area(x + 1., y + 522., w - 2., 39.), 13, c(0xf1f4f3));
-    document(p, area(x + 16., y + 77., w - 32., 463.));
-    icon(p, Icon::Scan, b + 32., y + 30., 20., GREEN);
-    strong(p, b + 53., y + 29., "Applicant profile", 17., INK);
-    pill(p, b + w - 105., y + 30., "Sample", PURPLE);
-    rule(p, b, y + 59., w);
-    let a = &PEOPLE[0];
-    dot(p, b + 48., y + 109., 25., a.color.1);
-    mid(p, b + 48., y + 109., a.initials, 17., a.color.0);
-    strong(p, b + 89., y + 95., a.name, 22., INK);
-    label(p, b + 89., y + 123., "Graphic Designer", 15., DIM);
-    for (i, (name, value, info)) in [
-        ("Location", "Bacolod City", ""),
-        (
-            "Current role",
-            "Graphic Designer",
-            "Luntian Design Co.   ·   2023 – Present",
-        ),
-        (
-            "Previous role",
-            "Junior Designer",
-            "Papel Studio   ·   2021 – 2023",
-        ),
-        (
-            "Education",
-            "BA Multimedia Arts",
-            "West Bay College   ·   2021",
-        ),
-        ("Skills", "Brand identity, packaging, illustration", ""),
-    ]
-    .iter()
-    .enumerate()
-    {
-        let cy = y + [174., 244., 332., 420., 508.][i];
-        rule(p, b + 24., cy - 22., w - 48.);
-        label(p, b + 24., cy, name, 13., DIM);
-        strong(p, b + 24., cy + 24., value, 15., INK);
-        if !info.is_empty() {
-            label(p, b + 24., cy + 46., info, 13.5, BODY);
-        }
-        if i == 1 {
-            pill(p, b + w - 146., cy, "Confirm dates", GOLD);
+#[derive(Default)]
+pub struct Review {
+    duplicate: Option<Profile>,
+    confirm_contact: Option<Profile>,
+    doc: Option<Document>,
+    error: Option<String>,
+    pending: Option<Action>,
+    confirm: Option<Action>,
+    reading: Option<JoinHandle<Result<Document, String>>>,
+    generation: u64,
+}
+impl Review {
+    pub fn current_id(&self) -> Option<i64> {
+        self.doc.as_ref()?.saved.as_ref().map(|(key, _)| key.id)
+    }
+    pub fn badge(&self) -> &'static str {
+        if self.confirm.is_some() {
+            "Unsaved changes"
+        } else if self.busy() {
+            "Reading locally"
+        } else if self.doc.as_ref().is_some_and(|d| d.saved.is_some()) {
+            "Saved applicant"
+        } else if self.doc.as_ref().is_some_and(|d| d.source.example) {
+            "Fictional sample"
         } else {
-            icon(p, Icon::Check, b + w - 33., cy + 12., 17., GREEN);
+            "Local review"
         }
     }
-    fill(p, area(x, y + 578., r.width(), 56.), 11, c(0xe1f2ec));
-    icon(p, Icon::Monitor, x + 25., y + 606., 19., GREEN);
-    strong(p, x + 45., y + 605., "Offline preview", 14., GREEN);
-    label(
-        p,
-        x + 160.,
-        y + 605.,
-        "This example is prefilled. File import and parsing are disabled.",
-        14.,
-        BODY,
+    pub fn busy(&self) -> bool {
+        self.reading.is_some() || self.confirm.is_some() || self.pending.is_some()
+    }
+    pub fn request_import(&mut self) {
+        self.request(Action::Pick)
+    }
+    pub fn open(&mut self, key: Key) {
+        self.request(Action::Open(key))
+    }
+    pub fn edited(&self) -> bool {
+        self.doc.as_ref().is_some_and(Document::edited)
+    }
+    fn request(&mut self, a: Action) {
+        if self.doc.as_ref().is_some_and(Document::edited) {
+            self.confirm = Some(a)
+        } else {
+            self.pending = Some(a)
+        }
+    }
+    fn clear(&mut self, ctx: &Context) {
+        if let Some(doc) = self.doc.take() {
+            for field in doc.fields {
+                let id = Id::unique((self.generation, field.label));
+                ctx.data_mut(|data| data.remove::<eframe::egui::text_edit::TextEditState>(id));
+                ctx.memory_mut(|m| m.surrender_focus(id));
+            }
+        }
+        self.generation += 1;
+        self.error = None;
+        self.duplicate = None;
+        self.confirm_contact = None;
+    }
+    #[cfg(feature = "preview")]
+    pub fn preview(&mut self, dir: &mut Directory, page: Page) {
+        // Screenshot builds use an isolated in-memory directory and fictional inputs.
+        for person in samples::PEOPLE[1..].iter().rev() {
+            let text = format!(
+                "{}\n{}@example.org\n{}\nSkills\nCustomer support",
+                person.name,
+                person
+                    .name
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .to_lowercase(),
+                samples::JOBS[person.job].1
+            );
+            let source = Source::from_saved("txt".into(), text.as_bytes().to_vec()).unwrap();
+            let pages = vec![PageData {
+                lines: text.lines().map(String::from).collect(),
+                ..Default::default()
+            }];
+            let profile = Profile::from_fields(&fields::suggest(&pages), &source);
+            dir.store()
+                .unwrap()
+                .save(None, &profile, &source, &pages, false)
+                .unwrap();
+        }
+        let source = Source::from_saved("pdf".into(), Source::example().bytes().to_vec()).unwrap();
+        let pages = source.import(false).unwrap();
+        let profile = Profile::from_fields(&fields::suggest(&pages), &source);
+        let db = dir.store().unwrap();
+        let key = db.save(None, &profile, &source, &pages, false).unwrap();
+        if page == Parser {
+            let mut doc = Document::reopen(key, db.load(key).unwrap());
+            assert!(!doc.text_only);
+            doc.text = true;
+            doc.highlight = doc.fields[4].sources.clone();
+            self.doc = Some(doc);
+        }
+    }
+    pub fn poll(&mut self, ctx: &Context, dir: &mut Directory) {
+        if self.reading.as_ref().is_some_and(|job| job.is_finished()) {
+            match self
+                .reading
+                .take()
+                .unwrap()
+                .join()
+                .unwrap_or_else(|_| Err("Could not finish reading the document.".into()))
+            {
+                Ok(doc) => {
+                    self.clear(ctx);
+                    self.doc = Some(doc)
+                }
+                Err(e) => self.error = Some(e),
+            }
+        }
+        if let Some(action) = self.pending.take() {
+            self.error = None;
+            let next = match action {
+                Action::Open(key) => {
+                    match dir.store().and_then(|s| s.load(key)) {
+                        Ok(saved) => {
+                            self.reading =
+                                Some(thread::spawn(move || Ok(Document::reopen(key, saved))))
+                        }
+                        Err(e) => self.error = Some(e.into()),
+                    }
+                    None
+                }
+                Action::Pick => {
+                    let Some(path) = rfd::FileDialog::new()
+                        .set_title("Open a résumé on this computer")
+                        .add_filter("Résumé", &parser::EXTENSIONS)
+                        .pick_file()
+                    else {
+                        return;
+                    };
+                    Some((Some(path), None))
+                }
+                Action::Clear => {
+                    self.clear(ctx);
+                    None
+                }
+                Action::Retry => self.doc.as_ref().map(|d| (None, Some(d.source.clone()))),
+                Action::Sample => Some((None, Some(Arc::new(Source::example())))),
+            };
+            if let Some((file, known)) = next {
+                self.reading = Some(thread::spawn(move || {
+                    let source = match file {
+                        Some(path) => Arc::new(Source::open(&path)?),
+                        None => known.ok_or("No document selected.")?,
+                    };
+                    let pages = source.import(matches!(action, Action::Retry))?;
+                    Ok(Document::new(source, pages))
+                }))
+            }
+        }
+        if self.reading.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+    }
+    fn save(&mut self, ctx: &Context, dir: &mut Directory) -> Result<(), &'static str> {
+        let doc = self.doc.as_ref().ok_or("Open a résumé first.")?;
+        let profile = Profile::from_fields(&doc.fields, &doc.source);
+        profile.validate()?;
+        if (doc.fields[2].ambiguous || doc.pages.iter().any(|p| p.ocr))
+            && self.confirm_contact.as_ref() != Some(&profile)
+        {
+            self.confirm_contact = Some(profile);
+            return Err(
+                "Check the phone against the original. Leave it blank if uncertain, then confirm to save.",
+            );
+        }
+        let key = doc.saved.as_ref().map(|v| v.0);
+        let result = dir.store()?.save(
+            key,
+            &profile,
+            &doc.source,
+            &doc.pages,
+            self.duplicate.as_ref() == Some(&profile),
+        );
+        if result == Err(DUPLICATE) {
+            self.duplicate = Some(profile)
+        }
+        result?;
+        self.clear(ctx);
+        dir.saved();
+        Ok(())
+    }
+    pub fn show(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory) -> bool {
+        if self.content(ui, r) {
+            match self.save(ui.ctx(), dir) {
+                Ok(()) => return true,
+                Err(e) => self.error = Some(e.into()),
+            }
+        }
+        false
+    }
+    fn content(&mut self, ui: &mut Ui, r: Rect) -> bool {
+        let p = ui.painter().clone();
+        let (x, y, w) = (r.left(), r.top(), r.width());
+        if let Some(action) = self.confirm {
+            panel(&p, area(x, y, w, 178.));
+            strong(&p, x + 26., y + 38., "Discard your edits?", 20., INK);
+            label(
+                &p,
+                x + 26.,
+                y + 74.,
+                "Unsaved edits will be lost. Your original file and any saved profile stay unchanged.",
+                15.,
+                DIM,
+            );
+            if button(
+                ui,
+                area(x + 26., y + 108., 136., 40.),
+                "Keep reviewing",
+                false,
+            ) {
+                self.confirm = None
+            }
+            if button(
+                ui,
+                area(x + 176., y + 108., 154., 40.),
+                "Discard edits",
+                true,
+            ) {
+                self.confirm = None;
+                self.pending = Some(action)
+            }
+            return false;
+        }
+        if self.reading.is_some() {
+            panel(&p, area(x, y, w, 230.));
+            ui.place(
+                area(r.center().x - 15., y + 55., 30., 30.),
+                Spinner::new().color(GREEN),
+            );
+            mid(
+                &p,
+                r.center().x,
+                y + 118.,
+                "Reading on this computer…",
+                19.,
+                INK,
+            );
+            mid(
+                &p,
+                r.center().x,
+                y + 153.,
+                "Scanned pages can take longer.",
+                14.,
+                DIM,
+            );
+            return false;
+        }
+        let mut top = y;
+        if let Some(message) = &self.error {
+            fill(&p, area(x, y, w, 68.), 10, GOLD.1);
+            let galley = p.layout(message.clone(), font(14., "medium"), GOLD.0, w - 134.);
+            p.galley(
+                pos2(x + 17., y + 34. - galley.size().y / 2.),
+                galley,
+                GOLD.0,
+            );
+            if button(
+                ui,
+                area(r.right() - 98., y + 15., 81., 36.),
+                "Dismiss",
+                false,
+            ) {
+                self.error = None;
+                self.duplicate = None;
+                self.confirm_contact = None;
+            }
+            top += 78.;
+        }
+        if self.doc.is_none() {
+            let cx = r.center().x;
+            panel(&p, area(x, top, w, 366.));
+            dot(&p, cx, top + 76., 36., TEAL.1);
+            icon(&p, Icon::Scan, cx, top + 76., 36., GREEN);
+            mid(&p, cx, top + 150., "Read a résumé offline", 24., INK);
+            mid(
+                &p,
+                cx,
+                top + 191.,
+                "PDF, DOCX, TXT, PNG or JPEG    ·    Up to 16 MB and 8 PDF pages",
+                15.,
+                DIM,
+            );
+            if button(
+                ui,
+                area(cx - 163., top + 231., 153., 43.),
+                "Choose a file",
+                true,
+            ) {
+                self.request_import()
+            }
+            if button(
+                ui,
+                area(cx + 9., top + 231., 154., 43.),
+                "Try a sample",
+                false,
+            ) {
+                self.request(Action::Sample)
+            }
+            mid(
+                &p,
+                cx,
+                top + 316.,
+                "Scans and photos use Windows OCR. Review all suggestions before use.",
+                14.,
+                DIM,
+            );
+            fill(&p, area(x, top + 385., w, 65.), 11, TEAL.1);
+            icon(&p, Icon::Monitor, x + 30., top + 418., 21., GREEN);
+            strong(&p, x + 55., top + 417., "Local only", 15., GREEN);
+            label(
+                &p,
+                x + 162.,
+                top + 417.,
+                "Save a copy only when ready. Your original file stays unchanged.",
+                14.,
+                BODY,
+            );
+            return false;
+        }
+        let doc = self.doc.as_mut().unwrap();
+        let height = 562. - (top - y);
+        let col = (w - 18.) * 0.5;
+        let left = area(x, top, col, height);
+        let right = area(x + col + 18., top, col, height);
+        panel(&p, left);
+        panel(&p, right);
+        show_source(ui, left, doc, self.generation);
+        show_form(ui, right, doc, self.generation);
+        let footer = area(x, y + 578., w, 58.);
+        let is_ocr = doc.pages.iter().any(|p| p.ocr);
+        let blank = doc.pages.iter().any(|p| p.lines.is_empty());
+        let t = if is_ocr || blank || doc.text_only || doc.fields[2].ambiguous {
+            GOLD
+        } else {
+            TEAL
+        };
+        fill(&p, footer, 11, t.1);
+        icon(&p, Icon::Monitor, x + 24., footer.center().y, 18., t.0);
+        let status = if doc.text_only {
+            "Preview unavailable. Showing saved text."
+        } else if doc.fields.iter().any(Field::invalid) {
+            "Check the highlighted contact details."
+        } else if blank {
+            "A page has no text. Check the original."
+        } else if doc.fields[2].ambiguous && doc.fields[2].value.is_empty() {
+            "Check the phone in the original."
+        } else if is_ocr {
+            "OCR used. Verify names, dates and numbers."
+        } else {
+            "Review suggestions against the source."
+        };
+        strong(&p, x + 43., footer.center().y - 10., status, 14., t.0);
+        label(
+            &p,
+            x + 43.,
+            footer.center().y + 10.,
+            if doc.source.example {
+                "Sample only. Import a file to save."
+            } else if doc.saved.is_some() {
+                "Changes update this local profile."
+            } else {
+                "Saving keeps a local résumé copy."
+            },
+            13.,
+            BODY,
+        );
+        let retry =
+            doc.saved.is_none() && doc.source.ext == "pdf" && !doc.pages.iter().all(|p| p.ocr);
+        let sample = doc.source.example;
+        let profile = Profile::from_fields(&doc.fields, &doc.source);
+        let save_label = if self.duplicate.as_ref() == Some(&profile) {
+            "Save separately"
+        } else if self.confirm_contact.as_ref() == Some(&profile) {
+            "Confirm save"
+        } else if doc.saved.is_some() {
+            "Save changes"
+        } else {
+            "Save applicant"
+        };
+        let offset = if sample { 0. } else { 136. };
+        if !sample
+            && button(
+                ui,
+                area(r.right() - 139., footer.top() + 11., 126., 36.),
+                save_label,
+                true,
+            )
+        {
+            return true;
+        }
+        if retry
+            && button(
+                ui,
+                area(r.right() - 221. - offset, footer.top() + 11., 116., 36.),
+                "Retry with OCR",
+                false,
+            )
+        {
+            self.request(Action::Retry)
+        }
+        if button(
+            ui,
+            area(r.right() - 94. - offset, footer.top() + 11., 81., 36.),
+            "Clear",
+            false,
+        ) {
+            self.request(Action::Clear)
+        }
+        false
+    }
+}
+
+pub(super) fn button(ui: &Ui, b: Rect, name: &str, primary: bool) -> bool {
+    let resp = shell::link(ui, b, ("review", name), name);
+    let p = ui.painter();
+    let bg = match (primary, resp.hovered()) {
+        (true, true) => PINE,
+        (true, false) => GREEN,
+        (false, true) => TEAL.1,
+        _ => PAPER,
+    };
+    p.rect(
+        b,
+        8,
+        bg,
+        Stroke::new(1., if primary { GREEN } else { EDGE }),
+        StrokeKind::Inside,
     );
+    mid(
+        p,
+        b.center().x,
+        b.center().y - 0.5,
+        name,
+        if b.height() > 38. { 14.5 } else { 13. },
+        if primary { PAPER } else { GREEN },
+    );
+    resp.clicked()
+}
+pub(super) fn pane(ui: &mut Ui, b: Rect) -> Ui {
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(b)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    child.set_clip_rect(b.intersect(ui.clip_rect()));
+    child
+}
+fn show_source(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
+    let p = ui.painter().clone();
+    let (x, y, w) = (r.left(), r.top(), r.width());
+    let page = &doc.pages[doc.page];
+    let visual = page.width != 0;
+    icon(&p, Icon::File, x + 26., y + 28., 18., GREEN);
+    strong(
+        &p,
+        x + 43.,
+        y + 27.,
+        if doc.text || !visual {
+            "Source text"
+        } else {
+            "Original résumé"
+        },
+        16.,
+        INK,
+    );
+    if visual
+        && button(
+            ui,
+            area(r.right() - 102., y + 12., 87., 32.),
+            if doc.text { "Original" } else { "Read text" },
+            false,
+        )
+    {
+        doc.text = !doc.text;
+        doc.jump = doc.text;
+    }
+    let body = area(x + 1., y + 56., w - 2., r.height() - 106.);
+    fill(&p, body, 0, BG);
+    let mut child = pane(ui, body.shrink(8.));
+    if doc.text || !visual {
+        ScrollArea::vertical()
+            .id_salt(("source", generation, doc.page))
+            .show(&mut child, |ui| {
+                if page.lines.is_empty() {
+                    ui.label("No text on this page.");
+                }
+                for (i, line) in page.lines.iter().enumerate() {
+                    let active = doc.highlight.contains(&(doc.page, i));
+                    let row = ui.horizontal_top(|ui| {
+                        ui.label(
+                            RichText::new((i + 1).to_string())
+                                .font(font(12., "regular"))
+                                .color(DIM),
+                        );
+                        ui.add(
+                            Label::new(
+                                RichText::new(line)
+                                    .font(font(14., "regular"))
+                                    .color(INK)
+                                    .background_color(if active {
+                                        c(0xffe39a)
+                                    } else {
+                                        Color32::TRANSPARENT
+                                    }),
+                            )
+                            .wrap(),
+                        )
+                    });
+                    if active && doc.jump {
+                        row.response.scroll_to_me(Some(Align::Center));
+                        doc.jump = false
+                    }
+                }
+            });
+    } else {
+        if doc.texture.as_ref().is_none_or(|(i, _)| *i != doc.page) {
+            let image = ColorImage::from_rgba_unmultiplied(
+                [page.width as usize, page.height as usize],
+                &page.rgba,
+            );
+            doc.texture = Some((
+                doc.page,
+                ui.ctx()
+                    .load_texture("review page", image, TextureOptions::LINEAR),
+            ));
+        }
+        let tex = &doc.texture.as_ref().unwrap().1;
+        let size = tex.size_vec2();
+        let fit = (child.available_width() / size.x).min(child.available_height() / size.y);
+        let scale = if doc.zoom {
+            (child.available_width() / size.x) * 1.75
+        } else {
+            fit
+        };
+        let display = size * scale;
+        let avail = child.available_size();
+        ScrollArea::both()
+            .id_salt(("paper", generation, doc.page, doc.zoom))
+            .show(&mut child, |ui| {
+                let (rect, _) = ui.allocate_exact_size(display.max(avail), Sense::hover());
+                ui.painter().image(
+                    tex.id(),
+                    Rect::from_center_size(rect.center(), display),
+                    area(0., 0., 1., 1.),
+                    PAPER,
+                );
+            });
+    }
+    let cy = r.bottom() - 25.;
+    if visual
+        && !doc.text
+        && button(
+            ui,
+            area(x + 12., cy - 15., 75., 30.),
+            if doc.zoom { "Fit page" } else { "Zoom in" },
+            false,
+        )
+    {
+        doc.zoom = !doc.zoom
+    } else if !visual || doc.text {
+        strong(
+            &p,
+            x + 16.,
+            cy,
+            if page.ocr { "OCR" } else { "Text" },
+            13.,
+            DIM,
+        );
+    }
+    let cx = r.right() - 106.;
+    mid(
+        &p,
+        cx,
+        cy,
+        &format!("{} of {}", doc.page + 1, doc.pages.len()),
+        13.,
+        DIM,
+    );
+    if doc.page > 0 && button(ui, area(cx - 87., cy - 15., 52., 30.), "Prev", false) {
+        doc.page -= 1
+    }
+    if doc.page + 1 < doc.pages.len()
+        && button(ui, area(cx + 36., cy - 15., 54., 30.), "Next", false)
+    {
+        doc.page += 1
+    }
+}
+fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
+    let p = ui.painter().clone();
+    let (x, y) = (r.left(), r.top());
+    icon(&p, Icon::Scan, x + 26., y + 28., 19., GREEN);
+    strong(
+        &p,
+        x + 43.,
+        y + 27.,
+        if doc.saved.is_some() {
+            "Applicant profile"
+        } else {
+            "Profile suggestions"
+        },
+        16.,
+        INK,
+    );
+    let n = doc.fields.iter().filter(|f| f.filled()).count();
+    pill(
+        &p,
+        r.right() - 108.,
+        y + 28.,
+        &format!("{n} of 9 filled"),
+        if n == 9 { TEAL } else { GOLD },
+    );
+    rule(&p, x + 1., y + 56., r.width() - 2.);
+    let mut child = pane(
+        ui,
+        area(x + 17., y + 61., r.width() - 27., r.height() - 75.),
+    );
+    let mut target = None;
+    ScrollArea::vertical()
+        .id_salt(("fields", generation))
+        .show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.;
+            for f in &mut doc.fields {
+                ui.add_space(5.);
+                let (row, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width() - 10., 22.), Sense::hover());
+                let cy = row.center().y;
+                strong(ui.painter(), row.left(), cy, f.label, 14., INK);
+                let changed = f.value != f.original;
+                let invalid = f.invalid();
+                let status = if invalid {
+                    "Invalid"
+                } else if changed {
+                    "Edited"
+                } else if f.ambiguous {
+                    "Check"
+                } else if f.original.is_empty() {
+                    "Missing"
+                } else {
+                    ""
+                };
+                if !f.sources.is_empty() {
+                    let text = if f.ambiguous { "Sources" } else { "Source" };
+                    let link_area = area(row.right() - 60., row.top(), 60., 22.);
+                    let resp = shell::link(ui, link_area, ("field", f.label), text);
+                    if resp.hovered() {
+                        fill(ui.painter(), link_area, 5, TEAL.1)
+                    }
+                    mid(ui.painter(), link_area.center().x, cy, text, 12.5, GREEN);
+                    if resp.clicked() {
+                        target = Some(f.sources.clone());
+                    }
+                }
+                right(
+                    ui.painter(),
+                    row.right() - if f.sources.is_empty() { 5. } else { 66. },
+                    cy,
+                    status,
+                    12.,
+                    if invalid {
+                        ROSE.0
+                    } else if changed {
+                        GREEN
+                    } else {
+                        GOLD.0
+                    },
+                );
+                let edit = if f.multiple {
+                    TextEdit::multiline(&mut f.value).desired_rows(2)
+                } else {
+                    TextEdit::singleline(&mut f.value)
+                };
+                let frame = Frame::new()
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .corner_radius(7)
+                    .fill(BG)
+                    .stroke(Stroke::new(1., if invalid { ROSE.0 } else { EDGE }));
+                let resp = ui.add(
+                    edit.id(Id::unique((generation, f.label)))
+                        .font(font(14.5, "regular"))
+                        .char_limit(if f.multiple { 160000 } else { 512 })
+                        .text_color(BODY)
+                        .frame(frame)
+                        .desired_width(ui.available_width() - 34.)
+                        .hint_text("Enter after checking the source"),
+                );
+                if resp.has_focus() {
+                    ui.painter().rect_stroke(
+                        resp.rect,
+                        7,
+                        Stroke::new(1.5, GREEN),
+                        StrokeKind::Inside,
+                    );
+                }
+            }
+        });
+    if let Some(lines) = target {
+        doc.page = lines[0].0;
+        doc.highlight = lines;
+        doc.jump = true;
+        doc.text = true;
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paste_validate_save_and_reopen() {
+        let ctx = Context::default();
+        fonts(&ctx);
+        let mut app = TugmaPh {
+            page: Parser,
+            ..Default::default()
+        };
+        let text = "Tina Garcia\nCebu City";
+        let source = Source::from_saved("txt".into(), text.as_bytes().to_vec()).unwrap();
+        app.review.doc = Some(Document::new(
+            Arc::new(source),
+            vec![PageData {
+                lines: text.lines().map(String::from).collect(),
+                ..Default::default()
+            }],
+        ));
+        let size = vec2(1280., 840.);
+        let click = |app: &mut TugmaPh, x, y| crate::ui_tests::click(&ctx, app, size, pos2(x, y));
+        click(&mut app, 885., 428.);
+        let paste = |app: &mut TugmaPh, s: &str| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events: vec![Event::Paste(s.into())],
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| app.draw(ui));
+        };
+        paste(&mut app, "0");
+        assert!(app.review.doc.as_ref().unwrap().fields[2].invalid());
+        paste(&mut app, "917-123-4567");
+        assert!(app.review.doc.as_ref().unwrap().fields[2].filled());
+        click(&mut app, 1180., 775.);
+        assert_eq!(app.page, Applicants, "{:?}", app.review.error);
+        click(&mut app, 1090., 374.);
+        assert_eq!(app.page, Parser);
+        for _ in 0..100 {
+            app.review.poll(&ctx, &mut app.directory);
+            if !app.review.busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10))
+        }
+        let doc = app.review.doc.as_mut().unwrap();
+        assert_eq!(doc.fields[2].value, "0917-123-4567");
+        assert!(!doc.edited());
+        doc.fields[3].value = "Iloilo City".into();
+        assert!(doc.edited());
+        click(&mut app, 1180., 775.);
+        let rows = app.directory.store().unwrap().list().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].matches("iloilo"));
+    }
+
+    #[test]
+    fn ocr_requires_confirmation_bound_to_reviewed_values() {
+        let ctx = Context::default();
+        let mut app = TugmaPh::default();
+        let source = Source::from_saved("txt".into(), b"Fictional Person".to_vec()).unwrap();
+        app.review.doc = Some(Document::new(
+            Arc::new(source),
+            vec![PageData {
+                lines: vec!["Fictional Person".into(), "Mobile: 0918 OOO 5432".into()],
+                ocr: true,
+                ..Default::default()
+            }],
+        ));
+        assert!(app.review.save(&ctx, &mut app.directory).is_err());
+        app.review.doc.as_mut().unwrap().fields[2].value = "09181234567".into();
+        assert!(app.review.save(&ctx, &mut app.directory).is_err());
+        assert!(app.directory.store().unwrap().list().unwrap().is_empty());
+        app.review.save(&ctx, &mut app.directory).unwrap();
+        assert_eq!(app.directory.store().unwrap().list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn review_links_edits_and_discard() {
+        let ctx = Context::default();
+        fonts(&ctx);
+        let mut app = TugmaPh {
+            page: Parser,
+            ..Default::default()
+        };
+        let page = PageData {
+            lines: vec!["Ana Santos".into(), "Skills".into(), "Drawing".into()],
+            ..Default::default()
+        };
+        app.review.doc = Some(Document::new(Arc::new(Source::example()), vec![page]));
+        let size = vec2(1280., 840.);
+        crate::ui_tests::click(&ctx, &mut app, size, pos2(1190., 245.));
+        assert_eq!(app.review.doc.as_ref().unwrap().highlight, [(0, 0)]);
+        crate::ui_tests::click(&ctx, &mut app, size, pos2(953., 278.));
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            events: vec![Event::Text(" edit".into())],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| app.draw(ui));
+        assert!(app.review.doc.as_ref().unwrap().edited());
+        crate::ui_tests::click(&ctx, &mut app, size, pos2(1190., 775.));
+        assert!(app.review.confirm.is_some());
+        crate::ui_tests::click(&ctx, &mut app, size, pos2(341., 295.));
+        assert!(app.review.confirm.is_none());
+        assert!(app.review.doc.as_ref().unwrap().edited());
+        app.review.request(Action::Clear);
+        crate::ui_tests::click(&ctx, &mut app, size, pos2(485., 295.));
+        app.review.poll(&ctx, &mut app.directory);
+        assert!(app.review.doc.is_none());
+    }
 }

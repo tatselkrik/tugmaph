@@ -1,7 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod directory;
+mod exchange;
+mod hiring;
+mod meetings;
 mod overview;
+mod reports;
+mod storage;
+use tugmaph::parser;
 mod resume;
+#[cfg(feature = "preview")]
 mod samples;
 mod shell;
 mod style;
@@ -22,11 +30,12 @@ enum Page {
     Pipeline,
     Interviews,
     Parser,
+    Reports,
     Settings,
 }
 use Page::*;
-const PAGES: [Page; 7] = [
-    Overview, Jobs, Applicants, Pipeline, Interviews, Parser, Settings,
+const PAGES: [Page; 8] = [
+    Overview, Jobs, Applicants, Pipeline, Interviews, Parser, Reports, Settings,
 ];
 
 impl Page {
@@ -38,6 +47,7 @@ impl Page {
             Pipeline => "Pipeline",
             Interviews => "Interviews",
             Parser => "Résumé parser",
+            Reports => "Reports",
             Settings => "Settings",
         }
     }
@@ -49,6 +59,7 @@ impl Page {
             Pipeline => Icon::Flow,
             Interviews => Icon::Calendar,
             Parser => Icon::Scan,
+            Reports => Icon::Chart,
             Settings => Icon::Sliders,
         }
     }
@@ -58,6 +69,14 @@ impl Page {
 struct TugmaPh {
     page: Page,
     collapsed: bool,
+    review: resume::Review,
+    directory: directory::Directory,
+    hiring: hiring::Hiring,
+    schedule: meetings::Schedule,
+    reports: reports::Reports,
+    last_page: Option<Page>,
+    confirm_exit: bool,
+    closing: bool,
 }
 
 fn main() -> eframe::Result {
@@ -71,6 +90,26 @@ fn main() -> eframe::Result {
                 .into_iter()
                 .find(|p| p.title() == page)
                 .unwrap_or_default();
+        }
+        if matches!(
+            app.page,
+            Parser | Applicants | Jobs | Pipeline | Overview | Interviews | Reports
+        ) {
+            app.review.preview(&mut app.directory, app.page);
+            app.hiring.preview(&mut app.directory);
+            app.schedule.preview(&mut app.directory);
+            if let Ok(mode) = std::env::var("TUGMAPH_FORM") {
+                match mode.as_str() {
+                    "meeting" => app.schedule.start(),
+                    "offer" => {
+                        app.schedule.offers = true;
+                        app.schedule.start()
+                    }
+                    "job" => app.hiring.start(Jobs),
+                    "application" => app.hiring.start(Pipeline),
+                    _ => {}
+                }
+            }
         }
         (
             app,
@@ -106,13 +145,64 @@ fn main() -> eframe::Result {
 
 impl eframe::App for TugmaPh {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
-        self.draw(ui)
+        self.review.poll(ui.ctx(), &mut self.directory);
+        self.draw(ui);
+        self.handle_close(ui.ctx());
     }
 }
 
 impl TugmaPh {
+    fn editing(&self, page: Page) -> bool {
+        match page {
+            Jobs | Pipeline => self.hiring.editing(page),
+            Interviews => self.schedule.editing(),
+            _ => false,
+        }
+    }
+
+    fn handle_close(&mut self, ctx: &Context) {
+        if self.closing {
+            return;
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.confirm_exit = self.review.edited() || PAGES.iter().any(|p| self.editing(*p));
+            if self.confirm_exit {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            }
+        }
+        if !self.confirm_exit {
+            return;
+        }
+        let dialog = Modal::new(Id::unique("exit")).show(ctx, |ui| {
+            ui.set_width(365.);
+            ui.heading("Close TugmaPH?");
+            ui.add_space(8.);
+            ui.label("Unsaved changes in these screens will be lost.");
+            for page in PAGES {
+                if self.editing(page) || (page == Parser && self.review.edited()) {
+                    ui.label(RichText::new(page.title()).strong().color(GREEN));
+                }
+            }
+            ui.add_space(12.);
+            ui.horizontal(|ui| {
+                if ui.button("Keep working").clicked() {
+                    self.confirm_exit = false;
+                }
+                if ui.button("Discard and exit").clicked() {
+                    self.closing = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            });
+        });
+        if dialog.should_close() {
+            self.confirm_exit = false;
+        }
+    }
+
     fn draw(&mut self, ui: &mut Ui) {
         let bounds = ui.max_rect();
+        ui.visuals_mut().selection.bg_fill = MINT;
+        ui.visuals_mut().selection.stroke = Stroke::new(1., PINE);
         let compact = bounds.width() < 1040.;
         let side = if compact || self.collapsed { 72. } else { 216. };
         let available = bounds.width() - side;
@@ -121,6 +211,16 @@ impl TugmaPh {
         let y = bounds.top();
         fill(ui.painter(), bounds, 0, BG);
         self.sidebar(ui, area(bounds.left(), y, side, bounds.height()));
+        if self.last_page != Some(self.page) {
+            if matches!(self.page, Jobs | Pipeline | Overview | Interviews) {
+                self.hiring.refresh(&mut self.directory);
+                self.schedule.refresh(&self.directory);
+            }
+            if self.page == Reports {
+                self.reports.refresh(&mut self.directory);
+            }
+            self.last_page = Some(self.page);
+        }
         self.topbar(ui, area(x, y, available, 62.), compact);
 
         let body = area(x, y + 62., available, bounds.height() - 62.);
@@ -135,12 +235,12 @@ impl TugmaPh {
             .id_salt(current)
             .auto_shrink([false, false])
             .show(&mut content, |ui| {
-                let w = (available - 2. * pad).max(if current == Pipeline { 890. } else { 700. });
+                let w = (available - 2. * pad).max(700.);
                 let h = match current {
                     Overview => 770.,
                     Parser => 760.,
-                    Applicants => 797.,
-                    Pipeline => 745.,
+                    Applicants => 760.,
+                    Pipeline | Jobs | Interviews | Reports => 760.,
                     _ => 680.,
                 };
                 let (canvas, _) = ui.allocate_exact_size(vec2(w + 2. * pad, h), Sense::hover());
@@ -149,11 +249,32 @@ impl TugmaPh {
                 let r = area(r.left(), r.top() + 104., r.width(), r.height() - 104.);
                 match current {
                     Overview => self.dashboard(ui, r),
-                    Jobs => views::jobs(ui.painter(), r),
-                    Applicants => views::applicants(ui.painter(), r),
-                    Pipeline => views::pipeline(ui.painter(), r),
-                    Interviews => views::interviews(ui.painter(), r),
-                    Parser => resume::show(ui.painter(), r),
+                    Jobs => {
+                        if self.hiring.openings(ui, r, &mut self.directory) {
+                            self.page = Pipeline;
+                        }
+                    }
+                    Applicants => {
+                        if let Some(key) = self.directory.show(ui, r, &self.review) {
+                            self.page = Parser;
+                            self.review.open(key);
+                        }
+                    }
+                    Pipeline => {
+                        if let Some(key) = self.hiring.pipeline(ui, r, &mut self.directory)
+                            && !self.review.busy()
+                        {
+                            self.page = Parser;
+                            self.review.open(key);
+                        }
+                    }
+                    Interviews => self.schedule.show(ui, r, &mut self.directory, &self.hiring),
+                    Reports => self.reports.show(ui, r, &mut self.directory),
+                    Parser => {
+                        if self.review.show(ui, r, &mut self.directory) {
+                            self.page = Applicants;
+                        }
+                    }
                     Settings => views::settings(ui.painter(), r),
                 }
             });

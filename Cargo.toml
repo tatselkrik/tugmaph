@@ -1,12 +1,26 @@
 [package]
 name = "tugmaph"
-version = "0.1.0"
+default-run = "tugmaph"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
 
 [dependencies]
-eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow"] }
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "clipboard"] }
+pdf-extract = "=0.12.1"
+quick-xml = "=0.42.0"
+regex = "=1.12.4"
+rfd = { version = "=0.16.0", default-features = false }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.157"
+zip = { version = "=9.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+windows = { version = "=0.62.2", features = ["Data_Pdf","Globalization","Graphics_Imaging","Media_Ocr","Storage_Streams","Win32_System_WinRT","Win32_System_JobObjects","Win32_System_Threading","Win32_Security","Win32_Security_Cryptography","Win32_Foundation"] }
+
+[dev-dependencies]
+png = "=0.18.1"
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
 
 [features]
 preview = ["eframe/__screenshot"]

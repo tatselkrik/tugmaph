@@ -1,0 +1,195 @@
+use super::{INVALID, LIMIT, MAX_PAGES, OCR, PageData, ReadResult, layout::Layout};
+use windows::{
+    Data::Pdf::{PdfDocument, PdfPageRenderOptions},
+    Graphics::Imaging::*,
+    Media::Ocr::OcrEngine,
+    Storage::Streams::{Buffer, DataReader, DataWriter, InMemoryRandomAccessStream},
+    Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
+    core::Result as WinResult,
+};
+
+struct Apartment;
+impl Apartment {
+    fn open() -> ReadResult<Self> {
+        // The worker owns its thread's WinRT apartment for the full decode.
+        unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| INVALID)?;
+        Ok(Self)
+    }
+}
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        unsafe { RoUninitialize() }
+    }
+}
+
+fn stream(bytes: &[u8]) -> WinResult<InMemoryRandomAccessStream> {
+    let s = InMemoryRandomAccessStream::new()?;
+    let w = DataWriter::CreateDataWriter(&s)?;
+    w.WriteBytes(bytes)?;
+    w.StoreAsync()?.join()?;
+    w.DetachStream()?;
+    s.Seek(0)?;
+    Ok(s)
+}
+
+fn decode(input: &InMemoryRandomAccessStream) -> WinResult<SoftwareBitmap> {
+    input.Seek(0)?;
+    let d = BitmapDecoder::CreateAsync(input)?.join()?;
+    let (w, h) = (d.PixelWidth()?, d.PixelHeight()?);
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 40_000_000 {
+        return Err(windows::core::Error::from(
+            windows::Win32::Foundation::E_INVALIDARG,
+        ));
+    }
+    // Give small phone screenshots more pixels for OCR, within the existing cap.
+    let edge = w.max(h) as f64;
+    let scale = (edge.clamp(1500., 2000.) / edge).min(2.);
+    let transform = BitmapTransform::new()?;
+    transform.SetScaledWidth((w as f64 * scale).max(1.) as u32)?;
+    transform.SetScaledHeight((h as f64 * scale).max(1.) as u32)?;
+    d.GetSoftwareBitmapTransformedAsync(
+        BitmapPixelFormat::Bgra8,
+        BitmapAlphaMode::Premultiplied,
+        &transform,
+        ExifOrientationMode::RespectExifOrientation,
+        ColorManagementMode::DoNotColorManage,
+    )?
+    .join()
+}
+
+fn recognize(bitmap: &SoftwareBitmap) -> WinResult<Vec<String>> {
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()?;
+    let result = engine.RecognizeAsync(bitmap)?.join()?;
+    let mut layout = Layout::new(bitmap.PixelWidth()? as f64);
+    for line in result.Lines()? {
+        let words = line.Words()?;
+        let mut baseline = 0.;
+        let mut tallest = 0.;
+        for word in &words {
+            let b = word.BoundingRect()?;
+            if b.Height > tallest {
+                tallest = b.Height;
+                baseline = b.Y + b.Height * 0.5
+            }
+        }
+        for word in words {
+            let b = word.BoundingRect()?;
+            layout
+                .add(
+                    b.X as f64,
+                    baseline as f64,
+                    b.Width as f64,
+                    tallest as f64,
+                    &word.Text()?.to_string(),
+                )
+                .map_err(|_| {
+                    windows::core::Error::from(windows::Win32::Foundation::E_INVALIDARG)
+                })?;
+        }
+    }
+    Ok(layout.lines())
+}
+
+fn page(bitmap: SoftwareBitmap, lines: Vec<String>, ocr: bool) -> ReadResult<PageData> {
+    let lines = if ocr {
+        recognize(&bitmap).map_err(|_| OCR)?
+    } else {
+        lines
+    };
+    let width = bitmap.PixelWidth().map_err(|_| INVALID)? as u32;
+    let height = bitmap.PixelHeight().map_err(|_| INVALID)? as u32;
+    if !(1..=2001).contains(&width) || !(1..=2001).contains(&height) {
+        return Err(LIMIT);
+    }
+    let n = width * height * 4;
+    let buffer = Buffer::Create(n).map_err(|_| INVALID)?;
+    bitmap.CopyToBuffer(&buffer).map_err(|_| INVALID)?;
+    let mut rgba = vec![0; n as usize];
+    DataReader::FromBuffer(&buffer)
+        .and_then(|reader| reader.ReadBytes(&mut rgba))
+        .map_err(|_| INVALID)?;
+    // Composite premultiplied BGRA over the white paper used by the viewer.
+    for px in rgba.chunks_exact_mut(4) {
+        let white = 255 - px[3];
+        px.swap(0, 2);
+        for v in &mut px[..3] {
+            *v = v.saturating_add(white)
+        }
+        px[3] = 255;
+    }
+    Ok(PageData {
+        lines,
+        width,
+        height,
+        rgba,
+        ocr,
+    })
+}
+pub(super) fn image(bytes: &[u8]) -> ReadResult<PageData> {
+    let _apt = Apartment::open()?;
+    let bitmap = stream(bytes)
+        .and_then(|s| decode(&s))
+        .map_err(|_| INVALID)?;
+    page(bitmap, vec![], true)
+}
+fn render(doc: &PdfDocument, i: u32) -> WinResult<SoftwareBitmap> {
+    let p = doc.GetPage(i)?;
+    let size = p.Size()?;
+    let opts = PdfPageRenderOptions::new()?;
+    let scale = 1800. / size.Width.max(size.Height);
+    opts.SetDestinationWidth((size.Width * scale).clamp(1., 1800.) as u32)?;
+    opts.SetDestinationHeight((size.Height * scale).clamp(1., 1800.) as u32)?;
+    let s = InMemoryRandomAccessStream::new()?;
+    p.RenderWithOptionsToStreamAsync(&s, &opts)?.join()?;
+    p.Close()?;
+    let result = decode(&s);
+    s.Close()?;
+    result
+}
+pub(super) fn pdf(bytes: &[u8], force_ocr: bool) -> ReadResult<Vec<PageData>> {
+    let _apt = Apartment::open()?;
+    let s = stream(bytes).map_err(|_| INVALID)?;
+    let native = PdfDocument::LoadFromStreamAsync(&s)
+        .and_then(|op| op.join())
+        .map_err(|_| INVALID)?;
+    let count = native.PageCount().map_err(|_| INVALID)?;
+    if count == 0 || native.IsPasswordProtected().map_err(|_| INVALID)? {
+        return Err(INVALID);
+    }
+    if count as usize > MAX_PAGES {
+        return Err(LIMIT);
+    }
+    let text = if force_ocr {
+        None
+    } else {
+        std::panic::catch_unwind(|| pdf_extract::Document::load_mem(bytes).ok())
+            .ok()
+            .flatten()
+    };
+    let mut pages = Vec::new();
+    for i in 0..count {
+        let bitmap = render(&native, i).map_err(|_| INVALID)?;
+        let lines = text
+            .as_ref()
+            .and_then(|doc| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut layout = Layout::default();
+                    pdf_extract::output_doc_page(doc, &mut layout, i + 1).ok()?;
+                    Some(layout.lines())
+                }))
+                .ok()
+                .flatten()
+            })
+            .unwrap_or_default();
+        let chars = lines
+            .iter()
+            .flat_map(|s| s.chars())
+            .filter(|c| c.is_alphanumeric())
+            .count();
+        let weak = force_ocr || chars < 32 || lines.iter().any(|s| s.contains('\u{fffd}'));
+        pages.push(page(bitmap, lines, weak)?);
+    }
+    drop(native);
+    s.Close().map_err(|_| INVALID)?;
+    Ok(pages)
+}

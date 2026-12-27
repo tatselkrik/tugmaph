@@ -2,3 +2,5 @@
 /work/
 /AGENTS.md
 /memory.md
+*.sqlite3
+*.sqlite3-*

@@ -124,6 +124,7 @@ pub fn avatar(p: &Painter, x: f32, y: f32, s: &str, t: Tone) {
 
 #[derive(Clone, Copy)]
 pub enum Icon {
+    Chart,
     Grid,
     Bag,
     People,
@@ -140,7 +141,6 @@ pub enum Icon {
     File,
     Pin,
     Panel,
-    Check,
     Clock,
     Mail,
 }
@@ -164,6 +164,12 @@ pub fn icon(p: &Painter, kind: Icon, x: f32, y: f32, size: f32, color: Color32) 
         p.circle_stroke(pt(a, b), r * k, pen);
     };
     match kind {
+        Chart => {
+            path(&[(3., 3.), (3., 21.), (22., 21.)]);
+            for (x, y) in [(8., 13.), (13., 6.), (18., 10.)] {
+                path(&[(x, y), (x, 17.)])
+            }
+        }
         Grid => {
             for a in [3., 14.] {
                 for b in [3., 14.] {
@@ -306,7 +312,6 @@ pub fn icon(p: &Painter, kind: Icon, x: f32, y: f32, size: f32, color: Color32) 
             rect(2., 4., 20., 16., 2);
             path(&[(9., 4.), (9., 20.)]);
         }
-        Check => path(&[(4., 12.), (10., 18.), (20., 6.)]),
         Clock => {
             circle(12., 12., 9.5);
             path(&[(12., 6.), (12., 12.), (16., 14.)]);
