@@ -12,7 +12,10 @@ impl Recovery {
         let y = r.top();
         let w = r.width();
         for (j, heading) in ["Résumé processing", "Workspace"].iter().enumerate() {
-            let top = y + j as f32 * 192.;
+            let top = y;
+            let w = (w - 16.) * 0.5;
+            let x = x + j as f32 * (w + 16.);
+            let end = x + w;
             panel(p, area(x, top, w, 176.));
             strong(p, x + 24., top + 30., heading, 18., INK);
             for (i, (glyph, name, text, value)) in [
@@ -20,29 +23,19 @@ impl Recovery {
                     (
                         Icon::Monitor,
                         "Offline parsing",
-                        "Save reviewed profiles and résumés under your Windows account.",
+                        "Reads files on this PC",
                         "On",
                     ),
-                    (
-                        Icon::Cloud,
-                        "Cloud assistance",
-                        "Optional in a future version. No documents are sent.",
-                        "Off",
-                    ),
+                    (Icon::Cloud, "Cloud assistance", "No documents sent", "Off"),
                 ],
                 [
                     (
                         Icon::File,
                         "Profile storage",
-                        "Protected under the current Windows account",
+                        "This Windows account",
                         "Local",
                     ),
-                    (
-                        Icon::Clock,
-                        "Time zone",
-                        "Philippine Standard Time",
-                        "UTC+8",
-                    ),
+                    (Icon::Clock, "Time zone", "Philippine time", "UTC+8"),
                 ],
             ][j]
                 .iter()
@@ -57,23 +50,18 @@ impl Recovery {
                     *glyph,
                     if *value == "Off" { BLUE } else { TEAL },
                 );
-                strong(p, x + 78., cy - 11., name, 15.5, INK);
+                strong(p, x + 70., cy - 11., name, 15.5, INK);
                 label(p, x + 78., cy + 12., text, 14., DIM);
                 if *value == "Off" {
-                    right(p, r.right() - 78., cy, value, 14., DIM);
-                    fill(
-                        p,
-                        area(r.right() - 65., cy - 11., 40., 22.),
-                        11,
-                        c(0xb6c5c2),
-                    );
-                    dot(p, r.right() - 54., cy, 8., PAPER);
+                    right(p, end - 78., cy, value, 14., DIM);
+                    fill(p, area(end - 65., cy - 11., 40., 22.), 11, c(0xb6c5c2));
+                    dot(p, end - 54., cy, 8., PAPER);
                 } else {
-                    right(p, r.right() - 25., cy, value, 14., GREEN);
+                    right(p, end - 25., cy, value, 14., GREEN);
                 }
             }
         }
-        let top = y + 384.;
+        let top = y + 192.;
         panel(p, area(x, top, w, 156.));
         strong(p, x + 24., top + 30., "Backup & recovery", 18., INK);
         label(
@@ -141,37 +129,6 @@ impl Recovery {
         };
         fill(p, area(x + 20., top + 106., w - 40., 34.), 8, tone.1);
         label(p, x + 32., top + 123., message, 13., tone.0);
-        label(
-            p,
-            x,
-            y + 562.,
-            concat!(
-                "TugmaPH   ·   v",
-                env!("CARGO_PKG_VERSION"),
-                "   ·   Local applicant directory"
-            ),
-            13.,
-            DIM,
-        );
-
-        let updates = area(r.right() - 167., y + 544., 167., 36.);
-        let link = shell::link(ui, updates, "updates", "Releases on GitHub");
-        right(
-            p,
-            updates.right(),
-            updates.center().y,
-            "Releases on GitHub",
-            13.5,
-            GREEN,
-        );
-        if link
-            .on_hover_text("Opens the release page in your browser. Downloads are manual.")
-            .clicked()
-        {
-            ui.ctx().open_url(OpenUrl::new_tab(
-                "https://github.com/tatselkrik/tugmaph/releases",
-            ));
-        }
         if let Some(backup) = &self.pending {
             let mut done = false;
             let modal=Modal::new(Id::unique("backup-check")).show(ui.ctx(), |ui| {

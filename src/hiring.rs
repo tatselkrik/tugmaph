@@ -633,6 +633,7 @@ impl Hiring {
         }
         rule(&p, x + 24., y + 95., w - 48.);
         if a.stage == 4
+            && !dir.practice
             && button(
                 ui,
                 area(r.right() - 398., y + 108., 160., 38.),

@@ -174,7 +174,18 @@ impl TugmaPh {
         dot(p, x + 36., cy, 18., c(0x30665b));
         icon(p, Icon::Monitor, x + 36., cy, 18., MINT);
         if wide {
-            strong(p, x + 66., cy - 10., "Local workspace", 14., PAPER);
+            strong(
+                p,
+                x + 66.,
+                cy - 10.,
+                if self.directory.practice {
+                    "Practice mode"
+                } else {
+                    "Local workspace"
+                },
+                14.,
+                PAPER,
+            );
             label(p, x + 66., cy + 11., "Philippine time", 12.5, c(0xb4cec6));
         }
     }
@@ -212,6 +223,20 @@ impl TugmaPh {
         label(p, x + 80., y, "Workspace", 14., DIM);
         icon(p, Icon::Chevron, x + 166., y + 1., 13., DIM);
         strong(p, x + 185., y, self.page.title(), 14., INK);
+        if self.directory.practice {
+            let b = area(end - 304., y - 17., 176., 34.);
+            fill(p, b, 8, GOLD.1);
+            mid(p, b.center().x, y, "Practice · temporary", 14., GOLD.0);
+            if resume::button(
+                ui,
+                area(end - 120., y - 17., 110., 34.),
+                "End practice",
+                false,
+            ) {
+                self.practice_prompt = true;
+            }
+            return;
+        }
         fill(p, area(end - 298., y - 13., 168., 26.), 7, BG);
         mid(
             p,
@@ -239,7 +264,22 @@ impl TugmaPh {
             EDGE,
         );
         icon(p, Icon::Monitor, end - 90., y, 17., GREEN);
-        strong(p, end - 74., y, "Offline", 14., GREEN);
+        if self.updates.available() {
+            strong(p, end - 74., y, "Update", 14., GREEN);
+            if link(
+                ui,
+                area(end - 103., y - 17., 98., 34.),
+                "new-release",
+                "View available update in Settings",
+            )
+            .clicked()
+            {
+                self.updates.focus();
+                self.page = Settings;
+            }
+        } else {
+            strong(p, end - 74., y, "Local", 14., GREEN);
+        }
     }
     pub fn heading(&mut self, ui: &Ui, r: Rect) {
         let p = ui.painter();
@@ -298,6 +338,17 @@ impl TugmaPh {
             ),
         };
         strong(p, r.left(), r.top() + 38., title, 29., INK);
+        if self.page == Settings
+            && !self.directory.practice
+            && resume::button(
+                ui,
+                area(r.right() - 176., r.top() + 31., 176., 42.),
+                "Practice workspace",
+                false,
+            )
+        {
+            self.practice_prompt = true;
+        }
         let batch = self.review.queued() && matches!(self.page, Overview | Parser | Applicants);
         let subtitle = if self.page == Parser {
             self.review.batch_title()
@@ -323,6 +374,9 @@ impl TugmaPh {
         } else {
             (action, glyph)
         };
+        if self.page == Reports && self.directory.practice {
+            return;
+        }
         if !action.is_empty() && !self.editing(self.page) {
             let w = if self.page == Interviews { 194. } else { 166. };
             let b = area(r.right() - w, r.top() + 31., w, 42.);

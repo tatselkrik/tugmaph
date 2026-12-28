@@ -7,6 +7,7 @@ use super::{
 #[derive(Default)]
 pub struct Directory {
     db: Option<Store>,
+    pub practice: bool,
     pub rows: Vec<Entry>,
     query: String,
     archived: bool,
@@ -23,7 +24,7 @@ impl Directory {
     }
     pub fn store(&mut self) -> Result<&mut Store, &'static str> {
         if self.db.is_none() {
-            self.db = Some(if cfg!(any(test, feature = "preview")) {
+            self.db = Some(if self.practice || cfg!(any(test, feature = "preview")) {
                 Store::open(std::path::Path::new(":memory:"))?
             } else {
                 Store::local()?
@@ -326,7 +327,11 @@ impl Directory {
             &p,
             a + 30.,
             y + 605.,
-            "Saved locally under this Windows account",
+            if self.practice {
+                "Temporary records · discarded when practice ends"
+            } else {
+                "Saved locally under this Windows account"
+            },
             13.,
             DIM,
         );

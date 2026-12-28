@@ -316,7 +316,7 @@ impl Review {
         Ok(())
     }
     pub fn show(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory) -> bool {
-        if self.content(ui, r) {
+        if self.content(ui, r, dir.practice) {
             match self.save(ui.ctx(), dir) {
                 Ok(()) => return !self.queued(),
                 Err(e) => self.error = Some(e.into()),
@@ -324,7 +324,7 @@ impl Review {
         }
         false
     }
-    fn content(&mut self, ui: &mut Ui, r: Rect) -> bool {
+    fn content(&mut self, ui: &mut Ui, r: Rect, practice: bool) -> bool {
         let p = ui.painter().clone();
         let (x, y, w) = (r.left(), r.top(), r.width());
         if let Some(action) = self.confirm {
@@ -466,7 +466,11 @@ impl Review {
                 &p,
                 x + 162.,
                 top + 417.,
-                "Save a copy only when ready. Your original file stays unchanged.",
+                if practice {
+                    "Use fictional files only. Practice changes are temporary."
+                } else {
+                    "Save a copy only when ready. Your original file stays unchanged."
+                },
                 14.,
                 BODY,
             );
@@ -512,6 +516,8 @@ impl Review {
             footer.center().y + 10.,
             if doc.source.example {
                 "Sample only. Import a file to save."
+            } else if practice {
+                "Practice changes are temporary."
             } else if doc.saved.is_some() {
                 "Changes update this local profile."
             } else {

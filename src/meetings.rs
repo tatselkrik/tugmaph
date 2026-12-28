@@ -186,6 +186,7 @@ impl Schedule {
                 }
             });
             if rec.offer
+                && !dir.practice
                 && button(
                     ui,
                     area(r.right() - 251., y + 507., 227., 40.),

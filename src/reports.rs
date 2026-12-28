@@ -304,7 +304,11 @@ impl Reports {
             &p,
             x + 20.,
             y + 603.,
-            "Periods use the application date in Philippine time. CSV exports contain job IDs and counts.",
+            if dir.practice {
+                "Practice totals are temporary. Export is off."
+            } else {
+                "Periods use the application date in Philippine time. CSV exports contain job IDs and counts."
+            },
             13.,
             BODY,
         );

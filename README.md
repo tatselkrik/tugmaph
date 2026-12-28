@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0-103b34?style=flat-square" alt="Version 0.3.0">
+  <img src="https://img.shields.io/badge/version-0.4.0-103b34?style=flat-square" alt="Version 0.4.0">
   <img src="https://img.shields.io/badge/desktop-Windows%20x64-2474ab?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/status-Preview-08735b?style=flat-square" alt="Preview">
 </p>
@@ -30,7 +30,7 @@ Choose a Windows x64 download from [Releases](https://github.com/tatselkrik/tugm
 - **Setup** installs TugmaPH and its reader in a versioned folder under your Windows account. Open the folder when prompted and run `tugmaph.exe`.
 - **Portable ZIP** lets you choose the folder. Extract both files together and run `tugmaph.exe`.
 
-For updates, choose **Settings → Releases on GitHub**. Back up your records and close the previous version before opening the new one. Both versions use the same local records. Downloads and installation are manual.
+For updates, choose **Settings → Check now** or **View on GitHub**. Back up your records and close the previous version before opening the new one. Both versions use the same local records. Downloads and installation are manual.
 
 **This is a preview.** Try a fictional résumé first. Check every suggestion against the original before making a hiring decision. Keep your own copies of important files.
 
@@ -38,7 +38,15 @@ For updates, choose **Settings → Releases on GitHub**. Back up your records an
 
 **TugmaPH reads résumés on your Windows computer.** Compare each suggestion with the source, correct the details and choose which profiles to keep. No cloud connection is required.
 
-The screenshots use fictional applicants. Your directory starts empty. The built-in résumé sample stays separate from saved profiles.
+Your saved directory starts empty. The screenshots use fictional applicants.
+
+### Explore without changing your records
+
+Choose **Settings → Practice workspace → Start practice** to try four job openings and ten fictional applicants. Open an applicant, review a qualification in Pipeline, then compare the job totals in Reports.
+
+![Temporary practice overview with ten fictional applicants, four openings and an End practice button](docs/screenshots/practice.png)
+
+Use fictional files only. Practice disables exports, backups and update checks. **End practice** discards the session and returns to your saved workspace. Closing TugmaPH also clears practice records.
 
 | Screen | What you can do |
 | --- | --- |
@@ -49,7 +57,7 @@ The screenshots use fictional applicants. Your directory starts empty. The built
 | **Interviews** | Schedule interviews in Philippine time, enter evaluations and track offers |
 | **Résumé parser** | Your file or a fictional two-column résumé beside editable profile suggestions |
 | **Reports** | Compare current stages, interviews and offers across jobs and application periods |
-| **Settings** | Save and verify protected backups, see Philippine time and check for new releases |
+| **Settings** | Start practice, verify protected backups and choose when to check for updates |
 
 ## Résumé review
 
@@ -119,14 +127,17 @@ These exports are **unencrypted**. Choose a private folder and a new filename. E
 
 ## Backup and recovery
 
-![Settings with offline processing and protected backup controls](docs/screenshots/settings.png)
+![Settings with offline processing, protected backups and optional release checks](docs/screenshots/settings.png)
 
 Choose **Save backup** to keep a protected copy of saved résumés, archived profiles, jobs and hiring history in a private folder on this PC. The file limit is 128 MiB. **Check backup** verifies a copy and shows its record counts without changing your workspace.
 
 Restoring requires the original Windows account and computer, plus a new, unused workspace. TugmaPH never merges a backup into existing records. Deleting an applicant leaves previously saved backups and exports intact. Manage those copies separately.
 
-## Roadmap
+### Update notifications
 
+**Check on startup** is off by default. When enabled, TugmaPH contacts GitHub for public version information, including previews. A newer version appears in the top bar. No résumés or workspace records go into the request. You choose when to download and install. Résumé reading works offline even when GitHub is unavailable.
+
+## Roadmap
 - Broader support for complex layouts and low-quality scans.
 - Optional cloud assistance for difficult documents while keeping offline reading available.
 - A direct connection to WorkforcePH HR alongside local file exchange.

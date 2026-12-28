@@ -14,6 +14,8 @@ fn release_frames() {
         (Reports, "reports"),
         (Settings, "settings"),
         (Settings, "compact-settings"),
+        (Overview, "practice"),
+        (Settings, "compact-practice"),
         (Pipeline, "compact-screening"),
         (Parser, "compact-parser"),
     ] {
@@ -29,10 +31,15 @@ fn release_frames() {
             page,
             ..Default::default()
         };
-        app.review.preview(&mut app.directory, page);
-        app.hiring
-            .preview(&mut app.directory, mode.ends_with("screening"));
-        app.schedule.preview(&mut app.directory);
+        if mode.ends_with("practice") {
+            app.enter_practice().unwrap();
+            app.page = page;
+        } else {
+            app.review.preview(&mut app.directory, page);
+            app.hiring
+                .preview(&mut app.directory, mode.ends_with("screening"));
+            app.schedule.preview(&mut app.directory);
+        }
         let mut textures = std::collections::HashMap::new();
         for pass in 0..3 {
             let input = RawInput {

@@ -8,13 +8,14 @@ mod overview;
 mod reports;
 mod storage;
 use tugmaph::parser;
+mod practice;
 mod resume;
-#[cfg(feature = "preview")]
 mod samples;
 mod shell;
 mod style;
 #[cfg(test)]
 mod ui_tests;
+mod updates;
 mod views;
 use eframe::egui::*;
 use style::*;
@@ -75,7 +76,11 @@ struct TugmaPh {
     schedule: meetings::Schedule,
     reports: reports::Reports,
     recovery: views::Recovery,
+    updates: updates::Updates,
     last_page: Option<Page>,
+    previous: Option<Box<TugmaPh>>,
+    practice_prompt: bool,
+    practice_error: Option<&'static str>,
     confirm_exit: bool,
     closing: bool,
 }
@@ -169,7 +174,9 @@ impl TugmaPh {
             return;
         }
         if ctx.input(|i| i.viewport().close_requested()) {
-            self.confirm_exit = self.review.edited() || PAGES.iter().any(|p| self.editing(*p));
+            self.confirm_exit = self.directory.practice
+                || self.review.edited()
+                || PAGES.iter().any(|p| self.editing(*p));
             if self.confirm_exit {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             }
@@ -181,7 +188,11 @@ impl TugmaPh {
             ui.set_width(365.);
             ui.heading("Close TugmaPH?");
             ui.add_space(8.);
-            ui.label("Unsaved changes in these screens will be lost.");
+            ui.label(if self.directory.practice {
+                "Closing discards every practice record and change."
+            } else {
+                "Unsaved changes in these screens will be lost."
+            });
             for page in PAGES {
                 if self.editing(page) || (page == Parser && self.review.edited()) {
                     ui.label(RichText::new(page.title()).strong().color(GREEN));
@@ -204,6 +215,9 @@ impl TugmaPh {
     }
 
     fn draw(&mut self, ui: &mut Ui) {
+        if !self.directory.practice {
+            self.updates.poll(ui.ctx());
+        }
         let bounds = ui.max_rect();
         ui.visuals_mut().selection.bg_fill = MINT;
         ui.visuals_mut().selection.stroke = Stroke::new(1., PINE);
@@ -230,6 +244,7 @@ impl TugmaPh {
         let body = area(x, y + 62., available, bounds.height() - 62.);
         let mut content = ui.new_child(
             UiBuilder::new()
+                .id_salt(("workspace", self.directory.practice))
                 .max_rect(body)
                 .layout(Layout::top_down(Align::Min)),
         );
@@ -245,7 +260,7 @@ impl TugmaPh {
                     Parser => 760.,
                     Applicants => 760.,
                     Pipeline | Jobs | Interviews | Reports => 760.,
-                    _ => 680.,
+                    Settings => 642.,
                 };
                 let (canvas, _) = ui.allocate_exact_size(vec2(w + 2. * pad, h), Sense::hover());
                 let r = area(canvas.left() + pad, canvas.top(), w, h);
@@ -286,13 +301,18 @@ impl TugmaPh {
                             self.page = Applicants;
                         }
                     }
+                    Settings if self.directory.practice => self.practice_settings(ui, r),
                     Settings => {
                         let busy = self.review.busy()
                             || self.review.edited()
                             || PAGES.iter().any(|p| self.editing(*p));
                         self.recovery.show(ui, r, &mut self.directory, busy);
+                        self.updates.show(ui, r);
                     }
                 }
             });
+        if !self.confirm_exit {
+            self.practice_dialog(ui.ctx());
+        }
     }
 }

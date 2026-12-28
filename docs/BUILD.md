@@ -65,3 +65,13 @@ rustc --edition 2024 -D warnings -C opt-level=s -C strip=symbols src/setup.rs -o
 ```
 
 Setup creates a new per-version folder under the current user’s local Programs directory. The optional `--extract-to` argument accepts an absolute parent directory and extracts the same two files without interaction. Compare them with the original executables. A second extraction to the same location must fail. Setup does not change the database or register an automatic updater. To remove an installed version, close it and remove just its program folder.
+
+## Optional release notifications
+
+TugmaPH uses a local preference to enable a single public GitHub release check on startup. It defaults to off. The check sends no workspace content or local version number. As with any Internet connection, the service sees network metadata. Redirects, cookies and authentication prompts are disabled. Checks have a shared 12-second timeout and a 1,000,000-byte response limit. Only numeric version labels are displayed. Downloads open through a fixed link to the repository’s release page and installation remains manual.
+
+The test suite uses fictional version feeds offline. To test only the public metadata request, set `TUGMAPH_TEST_RELEASE_CHECK=1` for the process running `cargo test --release --locked --bin tugmaph public_release_endpoint_when_requested`. This optional check uses the public endpoint without credentials.
+
+## Practice isolation
+
+A separate in-memory database holds practice records. The normal session is parked intact and restored on exit. Practice refuses to start during unsaved tasks or an active release check. It disables export and recovery actions. Run `cargo test --release --locked --bin tugmaph practice::` for isolated transition, reset and draft checks. See [pilot checklist](PILOT.md) for additional exercises.
