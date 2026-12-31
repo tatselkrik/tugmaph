@@ -24,9 +24,14 @@ impl Recovery {
                         Icon::Monitor,
                         "Offline parsing",
                         "Reads files on this PC",
-                        "On",
+                        "Local",
                     ),
-                    (Icon::Cloud, "Cloud assistance", "No documents sent", "Off"),
+                    (
+                        Icon::Scan,
+                        "Scanned pages",
+                        "Installed languages",
+                        "Windows OCR",
+                    ),
                 ],
                 [
                     (
@@ -43,22 +48,10 @@ impl Recovery {
             {
                 let cy = top + 84. + i as f32 * 58.;
                 rule(p, x + 24., cy - 29., w - 48.);
-                tile(
-                    p,
-                    x + 43.,
-                    cy,
-                    *glyph,
-                    if *value == "Off" { BLUE } else { TEAL },
-                );
+                tile(p, x + 43., cy, *glyph, TEAL);
                 strong(p, x + 70., cy - 11., name, 15.5, INK);
-                label(p, x + 78., cy + 12., text, 14., DIM);
-                if *value == "Off" {
-                    right(p, end - 78., cy, value, 14., DIM);
-                    fill(p, area(end - 65., cy - 11., 40., 22.), 11, c(0xb6c5c2));
-                    dot(p, end - 54., cy, 8., PAPER);
-                } else {
-                    right(p, end - 25., cy, value, 14., GREEN);
-                }
+                label(p, x + 70., cy + 12., text, 14., DIM);
+                right(p, end - 25., cy, value, 14., GREEN);
             }
         }
         let top = y + 192.;
@@ -129,6 +122,22 @@ impl Recovery {
         };
         fill(p, area(x + 20., top + 106., w - 40., 34.), 8, tone.1);
         label(p, x + 32., top + 123., message, 13., tone.0);
+        label(
+            p,
+            x + 4.,
+            top + 188.,
+            "Keep files in a private folder outside synced locations.",
+            14.,
+            DIM,
+        );
+        right(
+            p,
+            r.right() - 4.,
+            top + 188.,
+            concat!("TugmaPH v", env!("CARGO_PKG_VERSION")),
+            14.,
+            GREEN,
+        );
         if let Some(backup) = &self.pending {
             let mut done = false;
             let modal=Modal::new(Id::unique("backup-check")).show(ui.ctx(), |ui| {

@@ -25,7 +25,6 @@ struct Editor {
 }
 #[derive(Default)]
 pub struct Hiring {
-    transfer: exchange::Transfer,
     screening: Option<screening::Screening>,
     pub jobs: Vec<Job>,
     pub apps: Vec<Application>,
@@ -45,9 +44,7 @@ impl Hiring {
     pub fn editing(&self, page: Page) -> bool {
         match page {
             Jobs => self.editor.is_some(),
-            Pipeline => {
-                self.adding || self.screening.is_some() || self.transfer.application.is_some()
-            }
+            Pipeline => self.adding || self.screening.is_some(),
             _ => false,
         }
     }
@@ -105,11 +102,6 @@ impl Hiring {
                         "Record changed. Reopen the review to check the latest evidence.",
                     );
                 }
-            }
-            if let Some(key) = self.transfer.application
-                && !self.apps.iter().any(|a| a.key == key && a.stage == 4)
-            {
-                self.transfer = Default::default();
             }
         }
     }
@@ -569,19 +561,6 @@ impl Hiring {
         let (x, y, w) = (r.left(), r.top(), r.width());
         let p = ui.painter().clone();
         panel(&p, area(x, y, w, 566.));
-        if a.stage == 4 && self.transfer.application == Some(a.key) {
-            if self.transfer.show(
-                ui,
-                r,
-                dir.connection().ok()?,
-                &person.profile.values[0],
-                &job.details.title,
-                [a.key, job.key, person.key],
-            ) {
-                self.transfer = Default::default();
-            }
-            return None;
-        }
         if let Some(review) = &mut self.screening {
             let person_key = person.key;
             match review.show(ui, r, dir, a.key, job.closed) {
@@ -632,18 +611,6 @@ impl Hiring {
             return None;
         }
         rule(&p, x + 24., y + 95., w - 48.);
-        if a.stage == 4
-            && !dir.practice
-            && button(
-                ui,
-                area(r.right() - 398., y + 108., 160., 38.),
-                "WorkforcePH HR",
-                false,
-            )
-        {
-            self.transfer = Default::default();
-            self.transfer.application = Some(a.key);
-        }
         if button(
             ui,
             area(r.right() - 224., y + 108., 200., 38.),
@@ -770,10 +737,6 @@ impl Hiring {
                 let stage = [0, 1, 0, 1, 2, 0, 1, 3, 0, 4][i];
                 if stage > 0 {
                     db.move_stage(Key { id, revision: 1 }, stage).unwrap()
-                }
-                if stage == 4 && std::env::var("TUGMAPH_FORM").as_deref() == Ok("hire") {
-                    self.selected = Some(id);
-                    self.transfer.application = Some(Key { id, revision: 2 });
                 }
             }
         }

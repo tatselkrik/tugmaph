@@ -130,11 +130,12 @@ impl Store {
     pub fn local() -> Result<Self> {
         let dir =
             std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(DB)?).join("TugmaPH");
-        if !dir.is_absolute() {
-            return Err(DB);
+        let path = dir.join("applicants.sqlite3");
+        if !tugmaph::local::allowed(&path) {
+            return Err("TugmaPH needs a private folder on a local fixed drive for saved records.");
         }
         std::fs::create_dir_all(&dir).map_err(|_| DB)?;
-        Self::open(&dir.join("applicants.sqlite3"))
+        Self::open(&path)
     }
     pub fn open(path: &Path) -> Result<Self> {
         let mut db = Connection::open(path).map_err(|_| DB)?;

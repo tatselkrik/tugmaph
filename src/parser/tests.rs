@@ -218,7 +218,8 @@ fn pages_keep_sources_and_spaced_headings() {
 #[ignore = "Build tugmaph-reader.exe in release mode first"]
 fn desktop_reader_roundtrip() {
     let binary = reader_binary();
-    let source = Source::open(Path::new("assets/example.pdf")).unwrap();
+    let source =
+        Source::open(&std::env::current_dir().unwrap().join("assets/example.pdf")).unwrap();
     let pages = source.import_with(&binary, false).unwrap();
     assert_eq!(score(&pages), 8);
     assert_eq!(
@@ -358,7 +359,7 @@ fn feasibility() {
     ] {
         let file = format!("work/feasibility/{name}");
         std::fs::write(&file, &bytes).unwrap();
-        let source = Source::open(Path::new(&file)).unwrap();
+        let source = Source::open(&std::env::current_dir().unwrap().join(&file)).unwrap();
         let pages = source.import_with(&binary, false).unwrap();
         println!("{name}: {}/8 exact, OCR={}", score(&pages), pages[0].ocr);
         if pages[0].ocr {

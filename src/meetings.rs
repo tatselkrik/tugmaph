@@ -12,7 +12,6 @@ pub struct Schedule {
     past: bool,
     rows: Vec<Record>,
     draft: Option<Record>,
-    exported: Option<exchange::OfferExport>,
     error: Option<&'static str>,
     generation: u64,
 }
@@ -57,11 +56,6 @@ impl Schedule {
         }
     }
     pub fn show(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory, h: &Hiring) {
-        if let Some(exported) = self.exported.as_mut()
-            && exported.show(ui.ctx())
-        {
-            self.exported = None;
-        }
         let (x, y, w) = (r.left(), r.top(), r.width());
         let p = ui.painter().clone();
         if let Some(msg) = h.error.or(self.error) {
@@ -169,40 +163,12 @@ impl Schedule {
                     }
                 });
                 if rec.offer {
-                    input(
-                        ui,
-                        "Offer wording · only this field goes into the unencrypted ComplyPH DOCX",
-                        &mut d.terms,
-                        true,
-                    );
-                    input(
-                        ui,
-                        "Private decision notes · excluded from DOCX",
-                        &mut d.notes,
-                        false,
-                    );
+                    input(ui, "Offer terms", &mut d.terms, true);
+                    input(ui, "Private decision notes", &mut d.notes, false);
                 } else {
                     input(ui, "Interview notes and evaluation", &mut d.notes, true);
                 }
             });
-            if rec.offer
-                && !dir.practice
-                && button(
-                    ui,
-                    area(r.right() - 251., y + 507., 227., 40.),
-                    "Save DOCX for ComplyPH",
-                    false,
-                )
-            {
-                self.error = match exchange::export_terms(&rec.data.terms) {
-                    Ok(export) => {
-                        self.exported = export;
-                        ui.ctx().request_repaint();
-                        None
-                    }
-                    Err(e) => Some(e),
-                }
-            }
             if button(
                 ui,
                 area(x + 24., y + 507., 164., 40.),

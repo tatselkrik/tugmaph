@@ -1,5 +1,6 @@
 //! Built separately after the two release binaries. No elevation or downloads.
 #![windows_subsystem = "windows"]
+mod local;
 use std::{
     fs,
     io::{self, Write},
@@ -19,7 +20,7 @@ const FILES: [(&str, &[u8]); 2] = [
 ];
 
 fn install(parent: &Path) -> io::Result<PathBuf> {
-    if !parent.is_absolute() {
+    if !local::allowed(parent) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     fs::create_dir_all(parent)?;

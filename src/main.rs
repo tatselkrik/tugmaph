@@ -1,7 +1,6 @@
 #![cfg_attr(not(any(test, debug_assertions)), windows_subsystem = "windows")]
 
 mod directory;
-mod exchange;
 mod hiring;
 mod meetings;
 mod overview;
@@ -15,7 +14,6 @@ mod shell;
 mod style;
 #[cfg(test)]
 mod ui_tests;
-mod updates;
 mod views;
 use eframe::egui::*;
 use style::*;
@@ -76,7 +74,6 @@ struct TugmaPh {
     schedule: meetings::Schedule,
     reports: reports::Reports,
     recovery: views::Recovery,
-    updates: updates::Updates,
     last_page: Option<Page>,
     previous: Option<Box<TugmaPh>>,
     practice_prompt: bool,
@@ -215,9 +212,6 @@ impl TugmaPh {
     }
 
     fn draw(&mut self, ui: &mut Ui) {
-        if !self.directory.practice {
-            self.updates.poll(ui.ctx());
-        }
         let bounds = ui.max_rect();
         ui.visuals_mut().selection.bg_fill = MINT;
         ui.visuals_mut().selection.stroke = Stroke::new(1., PINE);
@@ -260,7 +254,7 @@ impl TugmaPh {
                     Parser => 760.,
                     Applicants => 760.,
                     Pipeline | Jobs | Interviews | Reports => 760.,
-                    Settings => 642.,
+                    Settings => 540.,
                 };
                 let (canvas, _) = ui.allocate_exact_size(vec2(w + 2. * pad, h), Sense::hover());
                 let r = area(canvas.left() + pad, canvas.top(), w, h);
@@ -307,7 +301,6 @@ impl TugmaPh {
                             || self.review.edited()
                             || PAGES.iter().any(|p| self.editing(*p));
                         self.recovery.show(ui, r, &mut self.directory, busy);
-                        self.updates.show(ui, r);
                     }
                 }
             });

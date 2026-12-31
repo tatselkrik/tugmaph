@@ -10,7 +10,7 @@ For steps 1–4 use **Settings → Practice workspace**. Use **End practice** to
 2. Compare each suggested field against its expected value. Record exact, omitted, incorrect and added values separately. Mark unreadable pages and confusing source order. A missing phrase requires human review.
 3. Queue multiple files, including duplicates and an unreadable copy. Save some, skip others and close the queue. Verify that only saved records remain and original bytes are unchanged.
 4. Use one job and identical requirements for equivalent profiles. Open the evidence links, check page and line numbers and edit one section. Confirm the app does not present that edited section as a direct source. Check that saving a review leaves the stage unchanged.
-5. Schedule an interview, record a fictional offer and change the stage manually. Check the job-level totals against the applications. Confirm that the offer file excludes private notes and the HR CSV contains only its four displayed fields.
+5. Schedule an interview, record a fictional offer and change the stage manually. Check the job-level totals against the applications. Reopen the saved offer and verify that its terms and notes are intact. Save a local report and confirm it includes only the reporting period, job IDs and counts.
 6. Save and verify a protected backup, including an archived person. In an isolated recovery exercise, restore under the same account into an unused workspace. Compare profile details, attachment bytes, review selections, stages, history, offers and archive visibility after restart. Check that an existing workspace refuses replacement.
 
 ## Feedback and stable release decision

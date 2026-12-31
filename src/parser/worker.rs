@@ -106,6 +106,9 @@ impl Source {
     }
     pub fn open(path: &Path) -> Result<Self, String> {
         let ext = extension(path)?;
+        if !crate::local::allowed(path) {
+            return Err("Choose a résumé on a local fixed drive outside synced folders.".into());
+        }
         let file = File::open(path)
             .map_err(|_| "Could not open this file. Check access and try again.")?;
         let meta = file.metadata().map_err(|_| INVALID)?;
@@ -129,7 +132,7 @@ impl Source {
         let exe = std::env::current_exe()
             .map_err(|_| FAILED)?
             .with_file_name("tugmaph-reader.exe");
-        if !exe.is_file() {
+        if !crate::local::allowed(&exe) || !exe.is_file() {
             return Err("Keep tugmaph-reader.exe in the same folder as TugmaPH.".into());
         }
         self.import_with(&exe, force)

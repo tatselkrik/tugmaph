@@ -28,11 +28,6 @@ pub struct Checks {
     pub results: Vec<u8>,
 }
 impl Store {
-    pub fn verify_hire(&self, [a, j, p]: [Key; 3]) -> Result<()> {
-        self.0.query_row("SELECT 1 FROM applications a JOIN jobs j ON j.id=a.job JOIN applicants p ON p.id=a.applicant
-            WHERE a.id=? AND a.revision=? AND a.stage=4 AND j.id=? AND j.revision=? AND p.id=? AND p.revision=? AND p.archived=0",
-            params![a.id,a.revision,j.id,j.revision,p.id,p.revision],|_|Ok(())).map_err(|_|CHANGED)
-    }
     pub fn cutoff(&self, days: i64) -> Result<String> {
         self.0
             .query_row(

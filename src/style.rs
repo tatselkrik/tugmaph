@@ -34,7 +34,10 @@ pub fn fonts(ctx: &Context) {
         ("bold", "segoeuib.ttf"),
     ] {
         let mut family = fallback.clone();
-        if let Ok(data) = std::fs::read(system.join(file)) {
+        let path = system.join(file);
+        if tugmaph::local::allowed(&path)
+            && let Ok(data) = std::fs::read(path)
+        {
             defs.font_data
                 .insert(name.into(), FontData::from_owned(data).into());
             family.insert(0, name.into());
@@ -137,7 +140,6 @@ pub enum Icon {
     Arrow,
     Chevron,
     Monitor,
-    Cloud,
     File,
     Pin,
     Panel,
@@ -259,25 +261,6 @@ pub fn icon(p: &Painter, kind: Icon, x: f32, y: f32, size: f32, color: Color32) 
             path(&[(12., 17.), (12., 21.)]);
             path(&[(7., 21.), (17., 21.)])
         }
-        Cloud => path(&[
-            (6., 19.),
-            (3., 18.),
-            (1.5, 15.),
-            (2., 12.),
-            (4., 10.),
-            (6., 9.5),
-            (7., 6.),
-            (10., 4.),
-            (14., 4.),
-            (17., 6.),
-            (18., 9.),
-            (21., 10.5),
-            (22.5, 14.),
-            (22., 16.),
-            (20., 18.5),
-            (18., 19.),
-            (6., 19.),
-        ]),
         File => {
             path(&[
                 (5., 2.),

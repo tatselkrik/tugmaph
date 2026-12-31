@@ -244,15 +244,8 @@ impl TugmaPh {
             y - 0.5,
             if self.page == Parser {
                 self.review.badge()
-            } else if matches!(
-                self.page,
-                Applicants | Jobs | Pipeline | Overview | Interviews | Reports
-            ) {
-                "This Windows account"
-            } else if self.page == Settings {
-                "Local preferences"
             } else {
-                "Local workspace"
+                "This Windows account"
             },
             12.5,
             DIM,
@@ -264,22 +257,7 @@ impl TugmaPh {
             EDGE,
         );
         icon(p, Icon::Monitor, end - 90., y, 17., GREEN);
-        if self.updates.available() {
-            strong(p, end - 74., y, "Update", 14., GREEN);
-            if link(
-                ui,
-                area(end - 103., y - 17., 98., 34.),
-                "new-release",
-                "View available update in Settings",
-            )
-            .clicked()
-            {
-                self.updates.focus();
-                self.page = Settings;
-            }
-        } else {
-            strong(p, end - 74., y, "Local", 14., GREEN);
-        }
+        strong(p, end - 74., y, "Offline", 14., GREEN);
     }
     pub fn heading(&mut self, ui: &Ui, r: Rect) {
         let p = ui.painter();
@@ -332,7 +310,7 @@ impl TugmaPh {
             ),
             Settings => (
                 "Settings",
-                "Workspace preferences for this computer",
+                "Local storage, backup and recovery",
                 Icon::Sliders,
                 "",
             ),

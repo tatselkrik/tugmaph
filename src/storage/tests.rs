@@ -145,14 +145,12 @@ fn schedule_evaluate_and_record_offer() {
     assert_eq!(db.records().unwrap().len(), 2);
     assert_eq!(db.applications().unwrap()[0].stage, 0);
     db.move_stage(db.applications().unwrap()[0].key, 4).unwrap();
-    let hire = [
-        db.applications().unwrap()[0].key,
-        db.jobs().unwrap()[0].key,
-        key,
-    ];
-    db.verify_hire(hire).unwrap();
+    assert_eq!(db.applications().unwrap()[0].stage, 4);
+    let saved = db.records().unwrap().into_iter().find(|r| r.offer).unwrap();
+    assert_eq!(saved.data.terms, offer.data.terms);
+    assert_eq!(saved.data.notes, offer.data.notes);
     db.archive(key, true).unwrap();
-    assert!(db.verify_hire(hire).is_err());
+    assert!(db.applications().unwrap().is_empty());
     assert!(db.records().unwrap().is_empty());
     db.remove(db.list().unwrap()[0].key).unwrap();
     assert_eq!(
@@ -230,10 +228,6 @@ fn migrate_v1_and_manage_applications() {
     let first = db.save_job(None, &job, false).unwrap();
     let k = db.jobs().unwrap()[0].key;
     let a = db.apply(first, key.id).unwrap();
-    assert!(
-        db.verify_hire([Key { id: a, revision: 1 }, k, key])
-            .is_err()
-    );
     assert!(db.apply(first, key.id).is_err());
     job.title = "Payroll clerk".into();
     let second = db.save_job(None, &job, false).unwrap();

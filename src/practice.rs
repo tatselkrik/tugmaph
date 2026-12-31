@@ -74,9 +74,6 @@ impl TugmaPh {
         {
             return Err("Finish or close your open drafts and résumé tasks first.");
         }
-        if self.updates.checking() {
-            return Err("Wait for the current update check to finish before starting practice.");
-        }
         let mut trial = Self {
             collapsed: self.collapsed,
             ..Default::default()
@@ -106,7 +103,7 @@ impl TugmaPh {
             if active {
                 ui.label("All practice records and changes will be discarded. Your saved workspace will reopen.");
             }else{
-                ui.label("Explore four openings and ten fictional applicants. Use fictional files only. Exports, backups and update checks are unavailable during practice.");
+                ui.label("Explore four openings and ten fictional applicants. Use fictional files only. Report exports and backups are unavailable during practice.");
                 ui.label("Changes disappear when you end practice or close TugmaPH. Your saved workspace stays separate.");
             }
             if let Some(message)=self.practice_error{ui.colored_label(GOLD.0,message);}
@@ -153,7 +150,7 @@ impl TugmaPh {
             ui.painter(),
             x + 24.,
             y + 100.,
-            "Backups, external exports and update checks are off. Original files stay unchanged.",
+            "Backups and report exports are off. Original files stay unchanged.",
             14.,
             DIM,
         );

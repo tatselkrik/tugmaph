@@ -128,6 +128,10 @@ impl Reports {
             self.note = Some("Choose a .csv filename.");
             return;
         }
+        if !tugmaph::local::allowed(&path) {
+            self.note = Some("Choose a folder on a local fixed drive.");
+            return;
+        }
         self.note = Some(
             match std::fs::File::create_new(path).and_then(|mut f| {
                 f.write_all(self.csv().as_bytes())?;

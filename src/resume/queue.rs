@@ -1,7 +1,6 @@
 use super::*;
 use std::{
     fs,
-    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -10,17 +9,12 @@ const LIMIT: usize = 200;
 const TOO_MANY: &str = "Choose up to 200 résumés at a time. No files were added.";
 const CHANGED: &str =
     "This file has changed or is no longer available. Skip it and choose it again.";
-const EMPTY: &str =
-    "No supported local files found. Check the folder and download any cloud-only files first.";
+const EMPTY: &str = "Choose supported files on a local fixed drive outside synced folders.";
 
 struct Item {
     path: PathBuf,
     size: u64,
     modified: SystemTime,
-}
-fn local(meta: &fs::Metadata) -> bool {
-    // Skip junctions, symbolic links, offline files and cloud placeholders.
-    meta.file_attributes() & (0x400 | 0x1000 | 0x40000 | 0x400000) == 0
 }
 impl Item {
     fn inspect(path: PathBuf) -> Option<Self> {
@@ -29,14 +23,11 @@ impl Item {
         {
             return None;
         }
-        if !exchange::fixed_disk(&path) {
+        if !tugmaph::local::allowed(&path) {
             return None;
         }
         let meta = path.symlink_metadata().ok()?;
-        if !meta.is_file() || !local(&meta) {
-            return None;
-        }
-        if !exchange::fixed_disk(&path.canonicalize().ok()?) {
+        if !meta.is_file() {
             return None;
         }
         Some(Self {
@@ -100,12 +91,7 @@ impl Queue {
         }
     }
     fn folder(path: &Path) -> Result<Self, String> {
-        if !exchange::fixed_disk(path)
-            || !path
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_dir() && local(&m))
-            || !path.canonicalize().is_ok_and(|p| exchange::fixed_disk(&p))
-        {
+        if !tugmaph::local::allowed(path) || !path.is_dir() {
             return Err(EMPTY.into());
         }
         let rows = fs::read_dir(path).map_err(|_| "Could not open this folder.")?;

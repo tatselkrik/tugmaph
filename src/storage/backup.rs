@@ -213,7 +213,7 @@ fn check_path(path: &Path) -> Result<()> {
     if !path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("tugmabak"))
-        || !crate::exchange::fixed_disk(path)
+        || !tugmaph::local::allowed(path)
     {
         return Err(FILE);
     }
@@ -228,8 +228,6 @@ impl Backup {
     }
     pub fn read(path: &Path) -> Result<Self> {
         check_path(path)?;
-        let path = path.canonicalize().map_err(|_| FILE)?;
-        check_path(&path)?;
         let f = File::open(path).map_err(|_| FILE)?;
         if !f.metadata().map_err(|_| FILE)?.is_file() {
             return Err(FILE);

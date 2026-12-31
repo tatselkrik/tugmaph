@@ -90,7 +90,7 @@ impl Directory {
                 &p,
                 x + 24.,
                 y + 106.,
-                "Deletes this profile, résumé and hiring history. Originals, backups and exports stay unchanged.",
+                "Deletes this profile, résumé and hiring history. Originals and existing backups stay unchanged.",
                 14.,
                 BODY,
             );
