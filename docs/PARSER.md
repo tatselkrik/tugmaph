@@ -87,6 +87,30 @@ A complete profile requires an exact match across all nine fields, including the
 
 The baseline produced four wrong JPEG email suggestions. A second OCR pass at a different scale now checks pages containing an @ sign. If the email sets disagree, the app retains the original evidence and withholds the suggestion. Both readings can make the same mistake. Five location suggestions still differed from their labels. The OCR test flags incorrect contact suggestions and fewer than 75 complete JPEG profiles for investigation. This local threshold is not a production guarantee. Results may vary with recognition language and Windows version.
 
+## Complex layouts and photographed pages
+
+The 0.6.0 reader looks for a row of two or three independent section headings with clear space between columns. It keeps any preceding banner first, then reads each column from top to bottom. When the geometry is unclear, the original single-gutter heuristic still applies. For Word tables, a rectangular grid with section headings in the first row is read by column. Ordinary label/value rows and merged cells retain document order. Nested tables are processed inside their parent cell. Word text boxes follow XML order, which may differ from their visual placement.
+
+Skill suggestions omit decorative runs of stars, dots and bars. The original extracted line remains available for review. A graphic alone provides no skill name or proficiency level.
+
+For faint images the reader estimates the paper tone near each pixel. It checks for a consistent tilt up to five degrees in either direction using horizontal text edges. Corrections run on a temporary grayscale image within the reader. The preview still uses the original pixels. A second scale cross-checks OCR email suggestions. The reader does not substitute digits for letters.
+
+| Fictional comparison on Windows | 0.5.0 | 0.6.0 |
+| --- | ---: | ---: |
+| Three-column PDFs with all nine fields correct | 0/100 | 100/100 |
+| Six panel orders with aligned and staggered headings, all fields and sources correct | 0/12 | 12/12 |
+| Fields correct in a three-column Word table with a nested table and text box | 3/9 | 9/9 |
+| Exact fields on four simulated photos, in test order | 0, 0, 5, 7 of 8 | 7 of 8 on each |
+
+The additional 100 PDFs reuse the matched profiles above with varied column positions, panel order, text placement and content stream order. The 12 permutations use one separate fictional profile. The photo test uses one rendered page with a lighting gradient, four contrast settings and tilts of 0°, +3°, −4° and +2°. On each corrected image the reader withheld the phone because OCR confused zeros and letters. These controlled examples do not measure accuracy on independent applications, real phone photographs or every layout.
+
+Run the regular tests, then use the following commands with Windows OCR installed.
+
+```powershell
+cargo test --release --locked --offline --lib three_column_profiles -- --ignored --nocapture
+cargo test --release --locked --offline --lib photo_variants -- --ignored --nocapture
+```
+
 ## Operational limits
 
 - Maximum input size of 16 MiB, eight PDF pages, 40 million decoded source pixels per image, 4,000 output lines, 8,192 bytes per line and 160,000 bytes of normalized text. DOCX allows up to 512 entries and 4 MiB of selected XML.

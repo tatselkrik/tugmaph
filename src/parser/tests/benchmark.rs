@@ -327,3 +327,53 @@ fn matched_profiles() {
         "Inspect OCR results and installed recognition language."
     );
 }
+
+// Reuse the frozen labels but change panel widths, order, baseline alignment,
+// language and section lengths. No external document directory is consulted.
+#[test]
+#[ignore = "100 additional three-column PDFs rendered by Windows"]
+fn three_column_profiles() {
+    let mut total = Score::default();
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 2, 0],
+        [1, 0, 2],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    for i in 0..100 {
+        let f = profile(i);
+        let (mut contact, mut history) = sections(i, &f);
+        let mut skills = contact.split_off(4);
+        if !f[8].is_empty() {
+            skills.extend(history.split_off(history.len() - 2));
+        }
+        let panels = [contact, history, skills];
+        let mut stream = String::from(
+            "0.92 0.97 0.98 rg 0 0 612 792 re f 0.08 0.24 0.20 rg 0 676 612 116 re f\n",
+        );
+        let mut chunks = vec![format!("1 1 1 rg BT /F1 23 Tf 208 724 Td ({}) Tj ET", f[0])];
+        for (col, &k) in orders[i % 6].iter().enumerate() {
+            let x = [20, 210 + i % 20, 415 + i % 14][col];
+            for (j, line) in panels[k].iter().enumerate() {
+                let y = 622 - j * 42 - col * (i % 7);
+                chunks.push(format!(
+                    "0.12 0.18 0.28 rg BT /F1 12 Tf {x} {y} Td ({line}) Tj ET"
+                ));
+            }
+        }
+        if i % 3 != 0 {
+            chunks.reverse();
+        }
+        stream.push_str(&chunks.join("\n"));
+        let input = document(vec![Stream::new(dictionary! {}, stream.into_bytes())], None);
+        let pages = extract("pdf", &input, false).unwrap();
+        total.compare("three-column", i, &f, &pages);
+    }
+    println!(
+        "Three columns complete {}/{}",
+        total.complete, total.profiles
+    );
+    assert_eq!(total.complete, 100);
+}

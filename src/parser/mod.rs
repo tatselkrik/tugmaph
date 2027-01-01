@@ -2,6 +2,7 @@ pub mod fields;
 pub mod history;
 mod layout;
 mod native;
+mod photo;
 mod word;
 mod worker;
 use serde::{Deserialize, Serialize};

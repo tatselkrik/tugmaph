@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.5.0-103b34?style=flat-square" alt="Version 0.5.0">
+  <img src="https://img.shields.io/badge/version-0.6.0-103b34?style=flat-square" alt="Version 0.6.0">
   <img src="https://img.shields.io/badge/desktop-Windows%20x64-2474ab?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/status-Preview-08735b?style=flat-square" alt="Preview">
 </p>
@@ -78,7 +78,11 @@ Use fictional files only. Practice disables report exports and backups. **End pr
 
 **Supported files** include PDF, DOCX, UTF-8 TXT, PNG and JPEG. Choose a file up to 16 MB. PDFs can have up to eight pages and must be unlocked.
 
-Scans and pictures use Windows optical character recognition (OCR) with an installed recognition language. For PDFs with missing or scrambled text, try **Retry with OCR**. Photos, unusual layouts and unrecognized headings can cause errors or omissions. A blank field means the information needs checking. TugmaPH does not score applicants or reject them based on their résumé.
+**Colorful and multi-column résumés** can have separate sections for contact details, skills and work history. TugmaPH looks for two or three columns with clear headings in PDFs and Word tables. It recognizes additional Filipino labels such as *Buong Pangalan* and *Mga Lisensya at Sertipikasyon*. It keeps the skill name without assigning a score from stars or bars.
+
+**Scans and photos** use Windows optical character recognition (OCR) with an installed recognition language. TugmaPH can straighten slight tilts and improve faint text on a temporary copy. The original stays unchanged. For PDFs with missing or scrambled text, try **Retry with OCR**.
+
+Always check the reading order and contact details. Overlapping text, merged cells, heavy shadows and unfamiliar headings can cause errors or omissions. TugmaPH does not rank applicants or reject them based on their résumé.
 
 ## Applicant directory
 
@@ -130,7 +134,7 @@ Restoring requires the original Windows account and computer, plus a new, unused
 
 ## Roadmap
 
-- Broader support for complex layouts and low-quality scans.
+- Improve reading order for overlapping sections and recognition of difficult scans.
 
 ## Windows build
 

@@ -14,6 +14,54 @@ struct Piece {
     text: String,
 }
 
+// A design can have a centered banner followed by two or three independent
+// panels. Require adjacent section titles and a clear channel down each
+// boundary. Keep the banner above all columns even when it fits inside one.
+fn panels(runs: &mut [Piece], width: f64) -> bool {
+    let Some(start) = runs
+        .iter()
+        .take(8)
+        .position(|r| super::fields::panel_title(&r.text))
+    else {
+        return false;
+    };
+    let body = &mut runs[start..];
+    let first = &body[0];
+    let mut titles: Vec<_> = body
+        .iter()
+        .take(4)
+        .take_while(|r| {
+            r.y - first.y <= first.h.max(r.h) * 1.3 && super::fields::panel_title(&r.text)
+        })
+        .collect();
+    if !(2..=3).contains(&titles.len()) {
+        return false;
+    }
+    titles.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let mut cuts = Vec::new();
+    for pair in titles.windows(2) {
+        let [a, b] = [pair[0], pair[1]];
+        if b.x - a.x < width * 0.16 || b.x - a.end < a.h {
+            return false;
+        }
+        cuts.push(b.x - b.h * 0.65);
+    }
+    let column = |r: &Piece| cuts.partition_point(|x| *x <= r.x);
+    let mut counts = [0; 3];
+    for r in body.iter() {
+        let n = column(r);
+        if cuts.get(n).is_some_and(|&cut| r.end > cut) {
+            return false;
+        }
+        counts[n] += 1;
+    }
+    if counts[..titles.len()].iter().any(|&n| n < 2) {
+        return false;
+    }
+    body.sort_by_key(column);
+    true
+}
+
 impl Layout {
     pub fn new(width: f64) -> Self {
         Self {
@@ -68,6 +116,9 @@ impl Layout {
                 });
                 start = false;
             }
+        }
+        if panels(&mut runs, self.width) {
+            return runs.into_iter().map(|r| r.text).collect();
         }
         // Search for an empty vertical channel with several lines on each
         // side. Ignore full-width titles above the start of the columns.

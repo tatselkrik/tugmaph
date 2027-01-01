@@ -83,7 +83,7 @@ static DATES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:19|20)\d{2}\s*(?:[-–—]|to)\s*(?:(?:[a-z.]{3,10}\s+)?(?:19|20)\d{2}|present|current|now|kasalukuyan)\b").unwrap()
 });
 static CITY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:city|philippines|metro manila|negros occidental|negros oriental|cebu|bacolod|iloilo|quezon city|manila|davao)\b|,\s*(?:aklan|antique|capiz|guimaras|palawan|bohol|leyte|samar|rizal|cavite|bulacan|laguna|batangas|pampanga|tarlac|pangasinan|benguet|albay|zambales|bukidnon|misamis oriental|misamis occidental|south cotabato|davao del sur|davao del norte|zamboanga del sur|zamboanga del norte)$").unwrap()
+    Regex::new(r"(?i)\b(?:city|philippines|metro manila|negros occidental|negros oriental|cebu|bacolod|iloilo|quezon city|manila|davao)\b|,\s*(?:aklan|antique|capiz|guimaras|palawan|bohol|leyte|samar|rizal|cavite|bulacan|laguna|batangas|pampanga|tarlac|pangasinan|benguet|albay|zambales|bukidnon|misamis oriental|misamis occidental|south cotabato|davao del sur|davao del norte|zamboanga del sur|zamboanga del norte|nueva ecija|nueva vizcaya|isabela|cagayan|bataan|sorsogon|la union|ilocos norte|ilocos sur|camarines sur|camarines norte|eastern samar|northern samar|southern leyte|surigao del sur|surigao del norte|batanes|sultan kudarat|cotabato)$|^(?:brgy\.?|barangay|purok|sitio)\s+[^,]+,").unwrap()
 });
 static ROLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:designer|manager|analyst|developer|assistant|engineer|specialist|writer|teacher|supervisor|coordinator|officer|associate|executive|consultant|graduate|professional|administrator|nurse|technician|director|student|curriculum|resume|résumé|applicant|portfolio|page|university|college|school|company|inc|corporation|studio|contact|email|phone|mobile|linkedin)\b").unwrap()
@@ -133,12 +133,18 @@ fn heading(s: &str) -> Option<Kind> {
         .to_lowercase();
     // Some PDFs position each capital letter separately with irregular spacing.
     Some(match key.replace(' ', "").as_str() {
-        "name" | "fullname" | "pangalan" => Name,
+        "name" | "fullname" | "pangalan" | "buongpangalan" => Name,
         "email" | "e-mail" | "emailaddress" => Email,
-        "phone" | "mobile" | "phonenumber" | "contactnumber" | "cellphone" | "telepono" => Phone,
-        "location" | "address" | "homeaddress" | "currentaddress" | "lokasyon" | "tirahan" => {
-            Location
-        }
+        "phone" | "mobile" | "phonenumber" | "contactnumber" | "cellphone" | "mobilenumber"
+        | "numerongtelepono" | "telepono" => Phone,
+        "location"
+        | "address"
+        | "homeaddress"
+        | "currentaddress"
+        | "permanentaddress"
+        | "kasalukuyangtirahan"
+        | "lokasyon"
+        | "tirahan" => Location,
         "personalinformation"
         | "personaldetails"
         | "contact"
@@ -159,6 +165,11 @@ fn heading(s: &str) -> Option<Kind> {
         | "professionalworkexperience"
         | "internships"
         | "karanasan"
+        | "karanasansapaggawa"
+        | "mgakaranasansatrabaho"
+        | "kasaysayanngtrabaho"
+        | "workbackground"
+        | "on-the-jobtraining"
         | "karanasansatrabaho" => Work,
         "education"
         | "educationandtraining"
@@ -171,6 +182,7 @@ fn heading(s: &str) -> Option<Kind> {
         | "academicbackground"
         | "academicqualifications"
         | "edukasyon"
+        | "nataposnapag-aaral"
         | "mgapinag-aralan" => Education,
         "skills" | "technicalskills" | "coreskills" | "skillsandabilities" | "competencies"
         | "areasofexpertise" | "skills&tools" | "skillsandtools" | "tools" | "keyskills"
@@ -191,6 +203,14 @@ fn heading(s: &str) -> Option<Kind> {
         | "trainings"
         | "seminars"
         | "licenses&certifications"
+        | "mgalisensyaatsertipikasyon"
+        | "mgalisensiyaatsertipikasyon"
+        | "licensesandcertifications"
+        | "licensure"
+        | "civilserviceeligibility"
+        | "tesdacertifications"
+        | "sertipikasyon"
+        | "mgasertipikasyon"
         | "trainingandcertifications" => Training,
         "references"
         | "reference"
@@ -227,6 +247,25 @@ fn heading(s: &str) -> Option<Kind> {
         _ => return None,
     })
 }
+// Form labels and right-aligned dates do not start independent columns.
+pub(super) fn panel_title(s: &str) -> bool {
+    matches!(
+        heading(s),
+        Some(Contacts | Work | Education | Skills | Languages | Training | References)
+    )
+}
+
+fn skill_label(s: &str) -> &str {
+    // Keep graphical ratings on the source line. Never infer proficiency.
+    let bar = |c: char| "★☆●○◉◯⬤■□▪▫▰▱█░▓▒▮▯".contains(c);
+    let label = s.trim_matches(|c: char| c.is_whitespace() || bar(c));
+    if label.is_empty() || s.chars().filter(|&c| bar(c)).count() >= 2 {
+        label
+    } else {
+        s
+    }
+}
+
 fn split_heading(s: &str) -> Option<(Kind, &str)> {
     if let Some((title, content)) = s.split_once(':') {
         return heading(title).map(|k| (k, content.trim()));
@@ -352,7 +391,10 @@ pub fn suggest(pages: &[PageData]) -> Vec<Field> {
                     contact = true;
                 }
             }
-            if p == 0 && i < 16 && matches!(section, None | Some(Contacts | Email | Phone | Stop)) {
+            if p == 0
+                && (i < 16 || section == Some(Contacts))
+                && matches!(section, None | Some(Contacts | Email | Phone | Stop))
+            {
                 for part in value.split(['|', '•', '·', ';']).map(str::trim) {
                     if part.len() < 85
                         && CITY.is_match(part)
@@ -378,7 +420,8 @@ pub fn suggest(pages: &[PageData]) -> Vec<Field> {
                     add(&mut fields, kind, value, source);
                     section = Some(Contacts);
                 }
-                Some(kind @ (Skills | Training | Education | Languages | Work)) => {
+                Some(Skills) => add(&mut fields, Skills, skill_label(value), source),
+                Some(kind @ (Training | Education | Languages | Work)) => {
                     add(&mut fields, kind, value, source)
                 }
                 _ => {}

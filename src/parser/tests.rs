@@ -400,3 +400,4 @@ fn aggregate_pdf_smoke() {
     }
     println!("PDFs {seen}, readable {read}, OCR {ocr}, populated counts {totals:?}");
 }
+mod designs;

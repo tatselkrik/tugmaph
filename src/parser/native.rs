@@ -95,26 +95,7 @@ fn recognize(bitmap: &SoftwareBitmap) -> WinResult<Vec<String>> {
     Ok(layout.lines())
 }
 
-fn page(
-    bitmap: SoftwareBitmap,
-    lines: Vec<String>,
-    ocr: bool,
-    input: &InMemoryRandomAccessStream,
-) -> ReadResult<PageData> {
-    let lines = if ocr {
-        recognize(&bitmap).map_err(|_| OCR)?
-    } else {
-        lines
-    };
-    // Never merge alternate text into the evidence or guess a character.
-    // Only use the second scale to withhold conflicting OCR email suggestions.
-    let uncertain_email = ocr
-        && lines.iter().any(|line| line.contains('@'))
-        && decode(input, true)
-            .and_then(|other| recognize(&other))
-            .map_or(true, |other| {
-                super::fields::email_disagreement(&lines, &other)
-            });
+fn pixels(bitmap: &SoftwareBitmap) -> ReadResult<(u32, u32, Vec<u8>)> {
     let width = bitmap.PixelWidth().map_err(|_| INVALID)? as u32;
     let height = bitmap.PixelHeight().map_err(|_| INVALID)? as u32;
     if !(1..=2001).contains(&width) || !(1..=2001).contains(&height) {
@@ -136,6 +117,60 @@ fn page(
         }
         px[3] = 255;
     }
+    Ok((width, height, rgba))
+}
+fn enhanced(rgba: &[u8], width: u32, height: u32) -> WinResult<Option<SoftwareBitmap>> {
+    let Some(gray) = super::photo::prepare(rgba, width as usize, height as usize) else {
+        return Ok(None);
+    };
+    let writer = DataWriter::new()?;
+    writer.WriteBytes(&gray)?;
+    let buffer = writer.DetachBuffer()?;
+    SoftwareBitmap::CreateCopyFromBuffer(
+        &buffer,
+        BitmapPixelFormat::Gray8,
+        width as i32,
+        height as i32,
+    )
+    .map(Some)
+}
+fn page(
+    bitmap: SoftwareBitmap,
+    lines: Vec<String>,
+    ocr: bool,
+    input: &InMemoryRandomAccessStream,
+) -> ReadResult<PageData> {
+    let (width, height, rgba) = pixels(&bitmap)?;
+    let mut adjusted = false;
+    let lines = if ocr {
+        let prepared = enhanced(&rgba, width, height).ok().flatten();
+        let improved = prepared
+            .as_ref()
+            .and_then(|image| recognize(image).ok())
+            .filter(|text| !text.is_empty());
+        adjusted = improved.is_some();
+        match improved {
+            Some(text) => text,
+            None => recognize(&bitmap).map_err(|_| OCR)?,
+        }
+    } else {
+        lines
+    };
+    // Keep disagreement across independent decoding scales conservative.
+    let uncertain_email = ocr
+        && lines.iter().any(|line| line.contains('@'))
+        && decode(input, true)
+            .ok()
+            .and_then(|other| {
+                if adjusted {
+                    let (w, h, px) = pixels(&other).ok()?;
+                    if let Some(alt) = enhanced(&px, w, h).ok()? {
+                        return recognize(&alt).ok();
+                    }
+                }
+                recognize(&other).ok()
+            })
+            .is_none_or(|other| super::fields::email_disagreement(&lines, &other));
     Ok(PageData {
         lines,
         width,
