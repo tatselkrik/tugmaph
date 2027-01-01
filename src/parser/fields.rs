@@ -126,6 +126,7 @@ pub struct Field {
     pub sources: Vec<(usize, usize)>,
     pub multiple: bool,
     pub ambiguous: bool,
+    pub inferred: bool,
 }
 fn heading(s: &str) -> Option<Kind> {
     let key = s
@@ -318,6 +319,7 @@ pub fn suggest(pages: &[PageData]) -> Vec<Field> {
             sources: Vec::new(),
             multiple: matches!(kind, Work | Education | Skills | Languages | Training),
             ambiguous: false,
+            inferred: false,
         })
         .collect();
     let mut section = None;
@@ -432,6 +434,7 @@ pub fn suggest(pages: &[PageData]) -> Vec<Field> {
         if let Some((s, source)) = candidate
             && fields[index].value.is_empty()
         {
+            fields[index].inferred = true;
             add(&mut fields, kind, s, source)
         }
     }

@@ -4,13 +4,14 @@ use super::{
         PageData, Source,
         fields::{self, Field},
     },
-    storage::{DUPLICATE, Key, Profile, Saved},
+    storage::{DUPLICATE, DuplicateReview, Key, Profile, Saved},
     *,
 };
 use std::{
     sync::Arc,
     thread::{self, JoinHandle},
 };
+mod checks;
 mod queue;
 
 #[derive(Clone, Copy)]
@@ -38,6 +39,7 @@ struct Document {
     highlight: Vec<(usize, usize)>,
     jump: bool,
     history: bool,
+    checks: Vec<usize>,
     texture: Option<(usize, TextureHandle)>,
 }
 impl Document {
@@ -55,6 +57,7 @@ impl Document {
             highlight: vec![],
             jump: false,
             history: false,
+            checks: vec![],
             texture: None,
         }
     }
@@ -95,7 +98,7 @@ impl Document {
 #[derive(Default)]
 pub struct Review {
     queue: Option<queue::Queue>,
-    duplicate: Option<Profile>,
+    duplicate: Option<DuplicateReview>,
     confirm_contact: Option<Profile>,
     doc: Option<Document>,
     error: Option<String>,
@@ -181,14 +184,14 @@ impl Review {
             let profile = Profile::from_fields(&fields::suggest(&pages), &source);
             dir.store()
                 .unwrap()
-                .save(None, &profile, &source, &pages, false)
+                .save(None, &profile, &source, &pages, &mut None)
                 .unwrap();
         }
         let source = Source::from_saved("pdf".into(), Source::example().bytes().to_vec()).unwrap();
         let pages = source.import(false).unwrap();
         let profile = Profile::from_fields(&fields::suggest(&pages), &source);
         let db = dir.store().unwrap();
-        let key = db.save(None, &profile, &source, &pages, false).unwrap();
+        let key = db.save(None, &profile, &source, &pages, &mut None).unwrap();
         if page == Parser {
             let mut doc = Document::reopen(key, db.load(key).unwrap());
             assert!(!doc.text_only);
@@ -196,6 +199,11 @@ impl Review {
             doc.highlight = doc.fields[4].sources.clone();
             self.doc = Some(doc);
         }
+    }
+    #[cfg(all(test, feature = "preview"))]
+    pub fn preview_duplicate(&mut self, ctx: &Context, dir: &mut Directory) {
+        self.doc.as_mut().unwrap().saved = None;
+        assert_eq!(self.save(ctx, dir), Err(DUPLICATE));
     }
     pub fn poll(&mut self, ctx: &Context, dir: &mut Directory) {
         if self.reading.as_ref().is_some_and(|job| job.is_finished()) {
@@ -297,17 +305,8 @@ impl Review {
             );
         }
         let key = doc.saved.as_ref().map(|v| v.0);
-        let result = dir.store()?.save(
-            key,
-            &profile,
-            &doc.source,
-            &doc.pages,
-            self.duplicate.as_ref() == Some(&profile),
-        );
-        if result == Err(DUPLICATE) {
-            self.duplicate = Some(profile)
-        }
-        result?;
+        dir.store()?
+            .save(key, &profile, &doc.source, &doc.pages, &mut self.duplicate)?;
         self.clear(ctx);
         if let Some(q) = &mut self.queue {
             q.advance(true);
@@ -316,10 +315,27 @@ impl Review {
         Ok(())
     }
     pub fn show(&mut self, ui: &mut Ui, r: Rect, dir: &mut Directory) -> bool {
-        if self.content(ui, r, dir.practice) {
+        let clicked = self.content(ui, r, dir.practice);
+        let save = if let (Some(review), Some(doc)) = (&self.duplicate, &self.doc) {
+            match checks::duplicate_dialog(ui.ctx(), review, doc) {
+                Some(true) => true,
+                Some(false) => {
+                    self.duplicate = None;
+                    false
+                }
+                None => false,
+            }
+        } else {
+            clicked
+        };
+        if save {
             match self.save(ui.ctx(), dir) {
                 Ok(()) => return !self.queued(),
-                Err(e) => self.error = Some(e.into()),
+                Err(DUPLICATE) => self.error = None,
+                Err(e) => {
+                    self.duplicate = None;
+                    self.error = Some(e.into());
+                }
             }
         }
         false
@@ -530,9 +546,7 @@ impl Review {
             doc.saved.is_none() && doc.source.ext == "pdf" && !doc.pages.iter().all(|p| p.ocr);
         let sample = doc.source.example;
         let profile = Profile::from_fields(&doc.fields, &doc.source);
-        let save_label = if self.duplicate.as_ref() == Some(&profile) {
-            "Save separately"
-        } else if self.confirm_contact.as_ref() == Some(&profile) {
+        let save_label = if self.confirm_contact.as_ref() == Some(&profile) {
             "Confirm save"
         } else if doc.saved.is_some() {
             "Save changes"
@@ -823,6 +837,10 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
         y + 27.,
         if doc.history {
             "Work and education"
+        } else if !doc.checks.is_empty() {
+            "To check"
+        } else if r.width() < 405. {
+            "Profile"
         } else if doc.saved.is_some() {
             "Applicant profile"
         } else {
@@ -831,15 +849,39 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
         16.,
         INK,
     );
-    let n = doc.fields.iter().filter(|f| f.filled()).count();
-    if r.width() >= 409. && !doc.history {
-        pill(
-            &p,
-            r.right() - 200.,
-            y + 28.,
-            &format!("{n} of 9 filled"),
-            if n == 9 { TEAL } else { GOLD },
-        );
+    let filtered = !doc.checks.is_empty();
+    if !doc.history {
+        let flagged: Vec<_> = doc
+            .fields
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| checks::evidence(f, &doc.pages).check.then_some(i))
+            .collect();
+        let caption = if filtered {
+            "All fields".into()
+        } else {
+            format!("Check {}", flagged.len())
+        };
+        if filtered || !flagged.is_empty() {
+            if button(
+                ui,
+                area(r.right() - 188., y + 12., 82., 32.),
+                &caption,
+                false,
+            ) {
+                // Freeze the selection while typing so an edit never hides the focused field.
+                doc.checks = if filtered { Vec::new() } else { flagged };
+            }
+        } else if r.width() >= 409. {
+            let n = doc.fields.iter().filter(|f| f.filled()).count();
+            pill(
+                &p,
+                r.right() - 200.,
+                y + 28.,
+                &format!("{n} of 9 filled"),
+                TEAL,
+            );
+        }
     }
     if button(
         ui,
@@ -856,45 +898,29 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
     );
     let mut target = None;
     ScrollArea::vertical()
-        .id_salt(("fields", generation, doc.history))
+        .id_salt(("fields", generation, doc.history, &doc.checks))
         .show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.y = 6.;
             if doc.history {
                 target = show_history(ui, doc);
                 return;
             }
-            for f in &mut doc.fields {
+            for (index, f) in doc.fields.iter_mut().enumerate() {
+                if !doc.checks.is_empty() && !doc.checks.contains(&index) {
+                    continue;
+                }
                 ui.add_space(5.);
                 let (row, _) =
                     ui.allocate_exact_size(vec2(ui.available_width() - 10., 22.), Sense::hover());
                 let cy = row.center().y;
-                let field_name = if row.width() < 330. && f.label == "Training and certifications" {
+                let field_name = if row.width() < 365. && f.label == "Training and certifications" {
                     "Training & certs"
                 } else {
                     f.label
                 };
                 strong(ui.painter(), row.left(), cy, field_name, 14., INK);
-                let changed = f.value != f.original;
                 let invalid = f.invalid();
-                let from_scan = f
-                    .sources
-                    .iter()
-                    .any(|(page, _)| doc.pages.get(*page).is_some_and(|p| p.ocr));
-                let status = if invalid {
-                    "Invalid"
-                } else if changed {
-                    "Edited"
-                } else if f.ambiguous {
-                    "Check"
-                } else if f.original.is_empty() {
-                    "Missing"
-                } else if from_scan {
-                    "Check OCR"
-                } else if matches!(f.label, "Full name" | "Location") {
-                    "Suggested"
-                } else {
-                    "Text"
-                };
+                let info = checks::evidence(f, &doc.pages);
                 if !f.sources.is_empty() {
                     let text = if f.ambiguous { "Sources" } else { "Source" };
                     let link_area = area(row.right() - 60., row.top(), 60., 22.);
@@ -907,22 +933,40 @@ fn show_form(ui: &mut Ui, r: Rect, doc: &mut Document, generation: u64) {
                         target = Some(f.sources.clone());
                     }
                 }
-                right(
-                    ui.painter(),
-                    row.right() - if f.sources.is_empty() { 5. } else { 66. },
-                    cy,
-                    status,
-                    12.,
-                    if invalid {
-                        ROSE.0
-                    } else if changed {
-                        GREEN
-                    } else if status == "Text" {
-                        DIM
-                    } else {
-                        GOLD.0
-                    },
+                let width = ui
+                    .painter()
+                    .layout_no_wrap(info.label.to_owned(), font(12., "medium"), info.tone.0)
+                    .size()
+                    .x
+                    + 18.;
+                let badge = area(
+                    row.right() - if f.sources.is_empty() { 1. } else { 66. } - width,
+                    row.top(),
+                    width,
+                    22.,
                 );
+                fill(ui.painter(), badge, 6, info.tone.1);
+                mid(
+                    ui.painter(),
+                    badge.center().x,
+                    cy,
+                    info.label,
+                    12.,
+                    info.tone.0,
+                );
+                ui.interact(
+                    badge,
+                    ui.scope_id().with(("evidence", index)),
+                    Sense::hover(),
+                )
+                .on_hover_text(info.detail);
+                if !doc.checks.is_empty() {
+                    ui.label(
+                        RichText::new(info.detail)
+                            .font(font(13., "regular"))
+                            .color(BODY),
+                    );
+                }
                 let edit = if f.multiple {
                     TextEdit::multiline(&mut f.value).desired_rows(2)
                 } else {
@@ -1014,7 +1058,7 @@ mod tests {
         let key = dir
             .store()
             .unwrap()
-            .save(None, &profile, &source, &pages, false)
+            .save(None, &profile, &source, &pages, &mut None)
             .unwrap();
         let ctx = Context::default();
         let mut review = Review::default();

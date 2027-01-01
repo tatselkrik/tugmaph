@@ -311,7 +311,7 @@ mod tests {
             ..Default::default()
         }];
         let mut profile = Profile::from_fields(&parser::fields::suggest(&pages), &source);
-        let key = db.save(None, &profile, &source, &pages, false).unwrap();
+        let key = db.save(None, &profile, &source, &pages, &mut None).unwrap();
         let job = db
             .save_job(
                 None,
@@ -348,7 +348,7 @@ mod tests {
         profile.values[6] = "Bookkeeping\nPayroll".into();
         let db = dir.store().unwrap();
         let updated = db
-            .save(Some(key), &profile, &source, &pages, false)
+            .save(Some(key), &profile, &source, &pages, &mut None)
             .unwrap();
         assert!(db.evidence(key).is_err());
         let review = Screening::new(

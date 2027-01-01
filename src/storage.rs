@@ -4,7 +4,9 @@ use crate::parser::{
 };
 use rusqlite::{Connection, params};
 mod backup;
+mod duplicates;
 pub use backup::Backup;
+pub use duplicates::DuplicateReview;
 mod hiring;
 mod records;
 pub use hiring::*;
@@ -231,7 +233,7 @@ impl Store {
         profile: &Profile,
         source: &Source,
         pages: &[PageData],
-        allow_duplicate: bool,
+        pending: &mut Option<DuplicateReview>,
     ) -> Result<Key> {
         profile.validate()?;
         if source.example || source.ext != profile.ext || pages.is_empty() {
@@ -241,25 +243,7 @@ impl Store {
             .0
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| DB)?;
-        if !allow_duplicate {
-            let mut stmt = tx
-                .prepare("SELECT profile FROM applicants WHERE id<>?")
-                .map_err(|_| DB)?;
-            let mut rows = stmt.query([key.map_or(-1, |k| k.id)]).map_err(|_| DB)?;
-            while let Some(row) = rows.next().map_err(|_| DB)? {
-                let blob: Vec<u8> = row.get(0).map_err(|_| DB)?;
-                let other: Profile =
-                    serde_json::from_slice(&protect(&blob, false)?).map_err(|_| DB)?;
-                let email = &profile.values[1];
-                let phone = phone_key(&profile.values[2]);
-                if (!email.is_empty() && email.eq_ignore_ascii_case(&other.values[1]))
-                    || (phone.is_some() && phone == phone_key(&other.values[2]))
-                    || profile == &other
-                {
-                    return Err(DUPLICATE);
-                }
-            }
-        }
+        duplicates::check(&tx, key, profile, pending)?;
         let data = protect(&serde_json::to_vec(profile).map_err(|_| DB)?, true)?;
         let saved = if let Some(k) = key {
             let n=tx.execute("UPDATE applicants SET profile=?,revision=revision+1,updated=unixepoch() WHERE id=? AND revision=? AND archived=0",params![data,k.id,k.revision]).map_err(|_|DB)?;

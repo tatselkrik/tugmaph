@@ -45,7 +45,7 @@ fn seed(dir: &mut directory::Directory) -> Result<(), &'static str> {
         let source = Source::from_saved("txt".into(), text.into_bytes())
             .map_err(|_| "Could not load the practice résumé.")?;
         let profile = Profile::from_fields(&parser::fields::suggest(&pages), &source);
-        let person = db.save(None, &profile, &source, &pages, false)?;
+        let person = db.save(None, &profile, &source, &pages, &mut None)?;
         let id = db.apply(jobs[p.job], person.id)?;
         let stage = [0, 1, 0, 1, 2, 0, 1, 3, 0, 4][i];
         if stage != 0 {
@@ -225,34 +225,8 @@ mod tests {
                 page: Settings,
                 ..Default::default()
             };
-            let press = |app: &mut TugmaPh, name: &str| {
-                let frame = |app: &mut TugmaPh| {
-                    ctx.run_ui(
-                        RawInput {
-                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-                            ..Default::default()
-                        },
-                        |ui| app.draw(ui),
-                    )
-                };
-                let _ = frame(app);
-                let output = frame(app);
-                let center = output
-                    .shapes
-                    .iter()
-                    .rev()
-                    .find_map(|s| {
-                        if let epaint::Shape::Text(t) = &s.shape
-                            && t.galley.text() == name
-                        {
-                            Some(t.visual_bounding_rect().center())
-                        } else {
-                            None
-                        }
-                    })
-                    .unwrap_or_else(|| panic!("missing {name}"));
-                crate::ui_tests::click(&ctx, app, size, center);
-            };
+            let press =
+                |app: &mut TugmaPh, name: &str| crate::ui_tests::press(&ctx, app, size, name);
             press(&mut app, "Practice workspace");
             assert!(app.practice_prompt);
             press(&mut app, "Start practice");

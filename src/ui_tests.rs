@@ -48,6 +48,34 @@ fn create_job_and_open_its_pipeline() {
     assert_eq!(app.page, Pipeline);
 }
 
+pub(super) fn press(ctx: &Context, app: &mut TugmaPh, size: Vec2, name: &str) {
+    let frame = |app: &mut TugmaPh| {
+        ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| app.draw(ui),
+        )
+    };
+    let _ = frame(app);
+    let output = frame(app);
+    let center = output
+        .shapes
+        .iter()
+        .rev()
+        .find_map(|s| {
+            if let epaint::Shape::Text(t) = &s.shape
+                && t.galley.text() == name
+            {
+                Some(t.visual_bounding_rect().center())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| panic!("missing {name}"));
+    click(ctx, app, size, center);
+}
 pub(super) fn click(ctx: &Context, app: &mut TugmaPh, size: Vec2, pos: Pos2) {
     for pressed in [None, Some(true), Some(false)] {
         let mut events = vec![Event::PointerMoved(pos)];

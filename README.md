@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.6.0-103b34?style=flat-square" alt="Version 0.6.0">
+  <img src="https://img.shields.io/badge/version-0.7.0-103b34?style=flat-square" alt="Version 0.7.0">
   <img src="https://img.shields.io/badge/desktop-Windows%20x64-2474ab?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/status-Preview-08735b?style=flat-square" alt="Preview">
 </p>
@@ -63,12 +63,24 @@ Use fictional files only. Practice disables report exports and backups. **End pr
 
 1. Open **Résumé parser** and choose **Try a sample** or **Choose a file**. You can also use **Import résumé** on the overview.
 2. Select **Source** beside a suggestion to highlight the text behind it. Use **Original** to return to the page image for PDFs and pictures. Word and text documents show extracted text.
-3. Check names, contact numbers, dates and employer details. If a phone number is uncertain, leave it blank or correct it from the original. Scans require confirmation before saving.
-4. Select **Save applicant** to keep the reviewed details and a résumé copy. A matching email or phone prompts a duplicate warning. **Clear** closes the review without removing saved records.
+3. Select **Check** and the number beside it to focus on fields that need attention. **All fields** returns to the full profile. Compare names, contact details, dates and employers with the résumé. Scans require confirmation before saving.
+4. Select **Save applicant** to keep the reviewed details and a résumé copy. **Clear** closes the review without removing saved records.
 
 ![Source text for the sample work history highlighted beside editable suggestions](docs/screenshots/resume.png)
 
 <p align="center"><sub>Work experience in the fictional sample · Highlighted lines show the source of the suggestion</sub></p>
+
+**Reading the labels** · **Inferred** marks a name or location suggested from an unlabeled line. **Check scan** means the text came from an image. **Unclear** flags a questionable reading or conflicting values. Correct uncertain contacts from the original or leave them blank. **Text** can still contain errors. These labels describe the reading of the résumé and have no effect on hiring decisions.
+
+### Possible duplicates
+
+Before saving, TugmaPH compares the profile with active and archived applicants. A shared email or Philippine phone number can trigger a warning, even for different people. A matching name with the same detailed work or education section can also flag a repeat applicant whose contact details changed. A name alone is insufficient.
+
+![A possible duplicate showing which details match a saved fictional applicant](docs/screenshots/duplicate.png)
+
+Choose **Keep reviewing** to return without saving. Use **Save separately** to create a new applicant or **Save changes** to update only the profile you opened. TugmaPH never merges records automatically. Check **Applicants** when in doubt. A changed spelling or work history can hide a match.
+
+### File and review options
 
 **Review several résumés** with **Choose files** or **Choose folder**. Add up to 200 local files, then review, save or skip each applicant. The queue skips subfolders and clears when you close TugmaPH. Saved profiles remain available.
 

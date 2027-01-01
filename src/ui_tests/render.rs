@@ -8,6 +8,8 @@ fn release_frames() {
         (Overview, "overview"),
         (Applicants, "applicants"),
         (Parser, "resume"),
+        (Parser, "duplicate"),
+        (Parser, "compact-duplicate"),
         (Pipeline, "pipeline"),
         (Pipeline, "screening"),
         (Interviews, "interviews"),
@@ -39,10 +41,15 @@ fn release_frames() {
             app.hiring
                 .preview(&mut app.directory, mode.ends_with("screening"));
             app.schedule.preview(&mut app.directory);
+            if mode.ends_with("duplicate") {
+                app.review.preview_duplicate(&ctx, &mut app.directory);
+            }
         }
         let mut textures = std::collections::HashMap::new();
         for pass in 0..3 {
             let input = RawInput {
+                // Allow egui dialogs to finish fading in before capture.
+                time: Some(pass as f64 * 0.5),
                 screen_rect: Some(area(0., 0., width as f32, height as f32)),
                 ..Default::default()
             };

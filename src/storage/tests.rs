@@ -15,7 +15,7 @@ fn protected_backup_round_trip_with_archives_history_and_conflicts() {
     assert!(db.backup(&path).is_err());
     assert!(!path.exists());
     let (source, pages, profile) = fixture();
-    let k = db.save(None, &profile, &source, &pages, false).unwrap();
+    let k = db.save(None, &profile, &source, &pages, &mut None).unwrap();
     let job = Opening {
         title: "Finance".into(),
         requirements: "Payroll".into(),
@@ -43,7 +43,14 @@ fn protected_backup_round_trip_with_archives_history_and_conflicts() {
     interview.offer = true;
     interview.data.terms = "Fictional terms".into();
     db.save_record(&interview).unwrap();
-    let another = db.save(None, &profile, &source, &pages, true).unwrap();
+    let mut pending = None;
+    assert_eq!(
+        db.save(None, &profile, &source, &pages, &mut pending),
+        Err(DUPLICATE)
+    );
+    let another = db
+        .save(None, &profile, &source, &pages, &mut pending)
+        .unwrap();
     let other = db.apply(j, another.id).unwrap();
     db.archive(k, true).unwrap();
     assert_eq!(db.backup(&path).unwrap(), [2, 1, 2, 3, 2]);
@@ -102,7 +109,7 @@ fn protected_backup_round_trip_with_archives_history_and_conflicts() {
 fn schedule_evaluate_and_record_offer() {
     let mut db = Store::open(Path::new(":memory:")).unwrap();
     let (source, pages, profile) = fixture();
-    let key = db.save(None, &profile, &source, &pages, false).unwrap();
+    let key = db.save(None, &profile, &source, &pages, &mut None).unwrap();
     let job = db
         .save_job(
             None,
@@ -163,7 +170,7 @@ fn schedule_evaluate_and_record_offer() {
 fn review_is_human_recorded_versioned_and_never_moves_stages() {
     let mut db = Store::open(Path::new(":memory:")).unwrap();
     let (source, pages, profile) = fixture();
-    let key = db.save(None, &profile, &source, &pages, false).unwrap();
+    let key = db.save(None, &profile, &source, &pages, &mut None).unwrap();
     let opening = Opening {
         title: "Finance".into(),
         requirements: "Payroll\nReporting".into(),
@@ -197,7 +204,7 @@ fn review_is_human_recorded_versioned_and_never_moves_stages() {
     assert_eq!(db.history(id).unwrap().len(), 1);
     let a = db.applications().unwrap().remove(0);
     assert_eq!(a.stage, 0);
-    db.save(Some(key), &profile, &source, &pages, false)
+    db.save(Some(key), &profile, &source, &pages, &mut None)
         .unwrap();
     assert!(db.save_checks(a.key, &review).is_err());
 }
@@ -215,7 +222,9 @@ fn migrate_v1_and_manage_applications() {
     let mut old = Store(Connection::open(&path).unwrap());
     old.0.execute_batch(include_str!("schema.sql")).unwrap();
     let (source, pages, profile) = fixture();
-    let key = old.save(None, &profile, &source, &pages, false).unwrap();
+    let key = old
+        .save(None, &profile, &source, &pages, &mut None)
+        .unwrap();
     drop(old);
     let mut db = Store::open(&path).unwrap();
     assert_eq!(db.load(key).unwrap().profile, profile);
@@ -294,7 +303,7 @@ fn database_restart_search_edit_archive_restore_and_removal() {
     let path = dir.join("fictional.sqlite3");
     let key = Store::open(&path)
         .unwrap()
-        .save(None, &profile, &source, &pages, false)
+        .save(None, &profile, &source, &pages, &mut None)
         .unwrap();
     let raw = std::fs::read(&path).unwrap();
     assert!(!raw.windows(9).any(|w| w == b"Luz Gomez"));
@@ -310,11 +319,11 @@ fn database_restart_search_edit_archive_restore_and_removal() {
     assert_eq!(item.profile, profile);
     profile.values[3] = "Cebu City".into();
     let edited = db
-        .save(Some(key), &profile, &source, &pages, false)
+        .save(Some(key), &profile, &source, &pages, &mut None)
         .unwrap();
     assert_eq!(db.load(edited).unwrap().profile, profile);
     assert_eq!(
-        db.save(Some(key), &profile, &source, &pages, false),
+        db.save(Some(key), &profile, &source, &pages, &mut None),
         Err(CONFLICT)
     );
     assert!(db.remove(edited).is_err());
@@ -336,28 +345,85 @@ fn invalid_input_duplicate_contacts_and_atomic_failure() {
     let mut db = Store::open(Path::new(":memory:")).unwrap();
     let (source, pages, mut profile) = fixture();
     assert!(
-        db.save(None, &profile, &Source::example(), &pages, false)
+        db.save(None, &profile, &Source::example(), &pages, &mut None)
             .is_err()
     );
-    db.save(None, &profile, &source, &pages, false).unwrap();
+    db.save(None, &profile, &source, &pages, &mut None).unwrap();
     profile.values[1].clear();
     profile.values[2] = "+63 917 123 4567".into();
+    let mut pending = None;
     assert_eq!(
-        db.save(None, &profile, &source, &pages, false),
+        db.save(None, &profile, &source, &pages, &mut pending),
         Err(DUPLICATE)
     );
-    db.save(None, &profile, &source, &pages, true).unwrap();
+    db.save(None, &profile, &source, &pages, &mut pending)
+        .unwrap();
     for (i, bad) in [(2, "0"), (1, "abc@."), (0, "   ")] {
         let mut p = profile.clone();
         p.values[i] = bad.into();
-        assert!(db.save(None, &p, &source, &pages, true).is_err());
+        assert!(db.save(None, &p, &source, &pages, &mut pending).is_err());
     }
     assert_eq!(db.list().unwrap().len(), 2);
     db.0.execute_batch("PRAGMA query_only=ON").unwrap();
-    assert!(db.save(None, &profile, &source, &pages, true).is_err());
+    assert!(
+        db.save(None, &profile, &source, &pages, &mut pending)
+            .is_err()
+    );
     db.0.execute_batch("PRAGMA query_only=OFF").unwrap();
     assert_eq!(db.list().unwrap().len(), 2);
     db.0.execute_batch("UPDATE applicants SET profile=x'ffff'")
         .unwrap();
     assert!(db.list().is_err());
+}
+
+#[test]
+fn duplicate_approval_tracks_edits_archives_and_every_matching_record() {
+    let mut db = Store::open(Path::new(":memory:")).unwrap();
+    let (source, pages, mut a) = fixture();
+    let first = db.save(None, &a, &source, &pages, &mut None).unwrap();
+    let mut b = a.clone();
+    b.values[0] = "Maria Ruiz".into();
+    b.values[1] = "maria@example.org".into();
+    b.values[2].clear();
+    let second = db.save(None, &b, &source, &pages, &mut None).unwrap();
+    a.values[1] = "MARIA@example.org".into();
+    a.values[2] = "+63 917 123 4567".into();
+    let mut pending = None;
+    assert_eq!(
+        db.save(None, &a, &source, &pages, &mut pending),
+        Err(DUPLICATE)
+    );
+    let matches = &pending.as_ref().unwrap().matches;
+    assert_eq!(matches.len(), 2);
+    assert_eq!(matches[0].reasons, ["Phone"]);
+    assert_eq!(matches[1].reasons, ["Email"]);
+    db.archive(first, true).unwrap();
+    assert_eq!(
+        db.save(None, &a, &source, &pages, &mut pending),
+        Err(DUPLICATE)
+    );
+    assert!(pending.as_ref().unwrap().matches[1].archived);
+    assert!(pending.as_ref().unwrap().changed);
+    a.values[3] = "Cebu City".into();
+    assert_eq!(
+        db.save(None, &a, &source, &pages, &mut pending),
+        Err(DUPLICATE)
+    );
+    assert_eq!(
+        db.save(Some(second), &a, &source, &pages, &mut pending),
+        Err(DUPLICATE)
+    );
+    assert_eq!(pending.as_ref().unwrap().matches.len(), 1);
+    assert_eq!(db.list().unwrap().len(), 2);
+    let updated = db
+        .save(Some(second), &a, &source, &pages, &mut pending)
+        .unwrap();
+    assert!(pending.is_none());
+    assert_eq!(updated.id, second.id);
+    assert_eq!(db.list().unwrap().len(), 2);
+    assert_eq!(db.load(updated).unwrap().profile, a);
+    assert_eq!(
+        db.save(None, &a, &source, &pages, &mut pending),
+        Err(DUPLICATE)
+    );
 }
