@@ -112,12 +112,16 @@ pub struct Entry {
     pub archived: bool,
     pub pooled: bool,
     pub updated: String,
+    pub archive_days: i64,
     search: String,
+    phone: Option<String>,
 }
 impl Entry {
     pub fn matches(&self, query: &str) -> bool {
-        let phone = phone_key(query);
-        phone.is_some() && phone == phone_key(&self.profile.values[2])
+        self.matches_search(query, phone_key(query).as_deref())
+    }
+    pub fn matches_search(&self, query: &str, phone: Option<&str>) -> bool {
+        phone.is_some() && phone == self.phone.as_deref()
             || query
                 .split_whitespace()
                 .all(|word| self.search.contains(word))
@@ -170,18 +174,26 @@ impl Store {
         tx.commit().map_err(|_| DB)?;
         Ok(Self(db))
     }
+    // data_version changes for other connections, total_changes for our own.
+    // Refresh the archive age when the date rolls over in the Philippines.
+    pub fn directory_stamp(&self) -> Result<(i64, i64, String)> {
+        self.0.query_row("SELECT data_version,total_changes(),date('now','+8 hours') FROM pragma_data_version",[],|row| Ok((row.get(0)?,row.get(1)?,row.get(2)?))).map_err(|_|DB)
+    }
     pub fn list(&self) -> Result<Vec<Entry>> {
-        let mut stmt=self.0.prepare("SELECT id,revision,archived,date(updated,'unixepoch','+8 hours'),profile,pooled FROM applicants ORDER BY updated DESC,id DESC").map_err(|_|DB)?;
+        let mut stmt=self.0.prepare("SELECT id,revision,archived,date(updated,'unixepoch','+8 hours'),profile,pooled,
+            CASE WHEN archived THEN max(0,cast(julianday(date('now','+8 hours'))-julianday(date(updated,'unixepoch','+8 hours')) AS integer)) ELSE 0 END
+            FROM applicants ORDER BY updated DESC,id DESC").map_err(|_|DB)?;
         let mut rows = stmt.query([]).map_err(|_| DB)?;
         let mut entries = vec![];
         while let Some(row) = rows.next().map_err(|_| DB)? {
             let blob: Vec<u8> = row.get(4).map_err(|_| DB)?;
             let profile: Profile =
                 serde_json::from_slice(&protect(&blob, false)?).map_err(|_| DB)?;
+            let phone = phone_key(&profile.values[2]);
             let search = format!(
                 "{}\n{}",
                 profile.values.join("\n").to_lowercase(),
-                phone_key(&profile.values[2]).unwrap_or_default()
+                phone.as_deref().unwrap_or_default()
             );
             entries.push(Entry {
                 key: Key {
@@ -191,7 +203,9 @@ impl Store {
                 archived: row.get(2).map_err(|_| DB)?,
                 updated: row.get(3).map_err(|_| DB)?,
                 pooled: row.get(5).map_err(|_| DB)?,
+                archive_days: row.get(6).map_err(|_| DB)?,
                 profile,
+                phone,
                 search,
             });
         }

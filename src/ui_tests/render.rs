@@ -7,6 +7,10 @@ fn release_frames() {
     for (page, mode) in [
         (Overview, "overview"),
         (Applicants, "applicants"),
+        (Applicants, "archive"),
+        (Applicants, "compact-archive"),
+        (Applicants, "hidden"),
+        (Applicants, "compact-zoom"),
         (Applicants, "filters"),
         (Applicants, "compare"),
         (Applicants, "compact-filters"),
@@ -52,12 +56,17 @@ fn release_frames() {
                 app.review.preview_duplicate(&ctx, &mut app.directory);
             }
         }
+        app.hidden = mode == "hidden";
+        if mode == "compact-zoom" {
+            ctx.set_zoom_factor(1.25);
+        }
         let mut textures = std::collections::HashMap::new();
         for pass in 0..3 {
+            let scale = ctx.zoom_factor();
             let input = RawInput {
                 // Allow egui dialogs to finish fading in before capture.
                 time: Some(pass as f64 * 0.5),
-                screen_rect: Some(area(0., 0., width as f32, height as f32)),
+                screen_rect: Some(area(0., 0., width as f32 / scale, height as f32 / scale)),
                 ..Default::default()
             };
             let output = ctx.run_ui(input, |ui| app.draw(ui));
@@ -82,9 +91,13 @@ fn release_frames() {
             }
             let mut pixels = vec![255u8; width * height * 3];
             for item in primitives {
-                let epaint::Primitive::Mesh(m) = item.primitive else {
+                let epaint::Primitive::Mesh(mut m) = item.primitive else {
                     continue;
                 };
+                let scale = output.pixels_per_point;
+                for vertex in &mut m.vertices {
+                    vertex.pos *= scale;
+                }
                 let tex = &textures[&m.texture_id];
                 for indices in m.indices.chunks_exact(3) {
                     let [a, b, c] = [0, 1, 2].map(|i| m.vertices[indices[i] as usize]);
@@ -97,7 +110,10 @@ fn release_frames() {
                     }
                     let bounds = Rect::from_two_pos(a.pos, b.pos)
                         .union(Rect::from_two_pos(a.pos, c.pos))
-                        .intersect(item.clip_rect)
+                        .intersect(Rect::from_min_max(
+                            item.clip_rect.min * scale,
+                            item.clip_rect.max * scale,
+                        ))
                         .intersect(area(0., 0., width as f32, height as f32));
                     for y in bounds.top() as usize..bounds.bottom().ceil() as usize {
                         for x in bounds.left() as usize..bounds.right().ceil() as usize {

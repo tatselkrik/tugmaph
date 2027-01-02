@@ -91,6 +91,9 @@ pub fn link(ui: &Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, name: 
         .interact(r, ui.make_persistent_id(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    if response.gained_focus() && !ui.is_rect_visible(r) {
+        response.scroll_to_me(None);
+    }
     if response.has_focus() {
         ui.painter()
             .rect_stroke(r.expand(1.), 9, Stroke::new(2., TEAL.2), StrokeKind::Inside);
@@ -120,11 +123,17 @@ impl TugmaPh {
                 PAPER,
             );
             strong(p, word.right(), y + 38., "PH", 27., MINT);
-            strong(p, x + 26., y + 100., "RECRUITMENT", 11., c(0x95b9ae));
-            strong(p, x + 26., y + 382., "WORKSPACE", 11., c(0x95b9ae));
+            if r.height() >= 538. {
+                strong(p, x + 26., y + 100., "RECRUITMENT", 11., c(0x95b9ae));
+                strong(p, x + 26., y + 382., "WORKSPACE", 11., c(0x95b9ae));
+            }
         }
         for (i, page) in PAGES.iter().enumerate() {
-            let cy = y + 138. + 46. * i as f32 + if i >= 5 { 52. } else { 0. };
+            let cy = if r.height() < 538. {
+                y + 85. + (r.height() - 115.) * i as f32 / 7.
+            } else {
+                y + 138. + 46. * i as f32 + if i >= 5 { 52. } else { 0. }
+            };
             let row = area(x + 13., cy - 20., r.width() - 26., 40.);
             let resp = link(ui, row, page, page.title());
             if resp.clicked() {
@@ -189,6 +198,46 @@ impl TugmaPh {
             label(p, x + 66., cy + 11., "Philippine time", 12.5, c(0xb4cec6));
         }
     }
+    pub fn cover(&mut self, ui: &Ui, r: Rect) {
+        let p = ui.painter();
+        fill(p, r, 0, PINE);
+        if r.height() > 490. {
+            landscape(p, area(r.left(), r.bottom() - 116., r.width(), 116.));
+        }
+        let center = r.center();
+        let x = center.x;
+        let y = center.y - 126.;
+        let word = p.layout_no_wrap("Tugma".to_owned(), font(30., "bold"), PAPER);
+        let ph = p.layout_no_wrap("PH".to_owned(), font(30., "bold"), MINT);
+        let left = x - (word.size().x + ph.size().x) * 0.5;
+        p.galley(pos2(left + word.size().x, y), ph, MINT);
+        p.galley(pos2(left, y), word, PAPER);
+        mid(p, x, y + 87., "Workspace hidden", 23., PAPER);
+        mid(
+            p,
+            x,
+            y + 125.,
+            "Anyone here can show this workspace again.",
+            14.,
+            MINT,
+        );
+        mid(
+            p,
+            x,
+            y + 148.,
+            "Lock Windows with Win + L before stepping away.",
+            14.,
+            MINT,
+        );
+        if resume::button(
+            ui,
+            area(x - 92., y + 187., 184., 44.),
+            "Show workspace",
+            false,
+        ) {
+            self.hidden = false;
+        }
+    }
     pub fn topbar(&mut self, ui: &Ui, r: Rect, compact: bool) {
         let p = ui.painter();
         let x = r.left();
@@ -220,13 +269,57 @@ impl TugmaPh {
             DIM,
         );
         line(p, pos2(x + 61., y - 10.), pos2(x + 61., y + 10.), EDGE);
-        label(p, x + 80., y, "Workspace", 14., DIM);
-        icon(p, Icon::Chevron, x + 166., y + 1., 13., DIM);
-        strong(p, x + 185., y, self.page.title(), 14., INK);
+        let tail = if r.width() >= 620. {
+            end - 318.
+        } else {
+            end - 130.
+        };
+        if r.width() >= 850. {
+            label(p, x + 80., y, "Workspace", 14., DIM);
+            icon(p, Icon::Chevron, x + 166., y + 1., 13., DIM);
+            strong(p, x + 185., y, self.page.title(), 14., INK);
+        } else if tail - x >= 420. {
+            strong(p, x + 80., y, self.page.title(), 14., INK);
+        }
+        if tail - x >= 270. {
+            let zoom = ui.ctx().zoom_factor();
+            let rect = area(tail - 201., y - 17., 99., 34.);
+            let resp = link(ui, rect, "zoom", "Change interface size");
+            if resp.hovered() {
+                fill(p, rect, 7, BG);
+            }
+            mid(
+                p,
+                rect.center().x,
+                y,
+                &format!("Zoom {:.0}%", zoom * 100.),
+                13.,
+                GREEN,
+            );
+            if resp.clicked() {
+                ui.ctx().set_zoom_factor(if zoom < 1.09 {
+                    1.1
+                } else if zoom < 1.24 {
+                    1.25
+                } else {
+                    1.
+                });
+            }
+            resp.on_hover_text(
+                "Cycle 110%, 125% and 100%. Ctrl + Plus or Minus to adjust. Ctrl + 0 to reset.",
+            );
+        }
+        if resume::button(ui, area(tail - 93., y - 17., 90., 34.), "Hide · F9", false) {
+            self.hidden = true;
+            ui.ctx().request_discard("Hide workspace immediately");
+            return;
+        }
         if self.directory.practice {
             let b = area(end - 304., y - 17., 176., 34.);
-            fill(p, b, 8, GOLD.1);
-            mid(p, b.center().x, y, "Practice · temporary", 14., GOLD.0);
+            if r.width() >= 620. {
+                fill(p, b, 8, GOLD.1);
+                mid(p, b.center().x, y, "Practice · temporary", 14., GOLD.0);
+            }
             if resume::button(
                 ui,
                 area(end - 120., y - 17., 110., 34.),
@@ -237,25 +330,27 @@ impl TugmaPh {
             }
             return;
         }
-        fill(p, area(end - 298., y - 13., 168., 26.), 7, BG);
-        mid(
-            p,
-            end - 214.,
-            y - 0.5,
-            if self.page == Parser {
-                self.review.badge()
-            } else {
-                "This Windows account"
-            },
-            12.5,
-            DIM,
-        );
-        line(
-            p,
-            pos2(end - 114., y - 10.),
-            pos2(end - 114., y + 10.),
-            EDGE,
-        );
+        if r.width() >= 620. {
+            fill(p, area(end - 298., y - 13., 168., 26.), 7, BG);
+            mid(
+                p,
+                end - 214.,
+                y - 0.5,
+                if self.page == Parser {
+                    self.review.badge()
+                } else {
+                    "This Windows account"
+                },
+                12.5,
+                DIM,
+            );
+            line(
+                p,
+                pos2(end - 114., y - 10.),
+                pos2(end - 114., y + 10.),
+                EDGE,
+            );
+        }
         icon(p, Icon::Monitor, end - 90., y, 17., GREEN);
         strong(p, end - 74., y, "Offline", 14., GREEN);
     }

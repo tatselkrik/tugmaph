@@ -10,10 +10,30 @@ const FIELDS: [(&str, usize); 6] = [
 ];
 
 #[derive(Default)]
+pub(super) struct Results {
+    last: Option<(Search, List)>,
+    indices: Vec<usize>,
+}
+impl Results {
+    pub fn get(&mut self, search: &Search, rows: &[Entry], list: List) -> &[usize] {
+        if !self
+            .last
+            .as_ref()
+            .is_some_and(|(s, l)| s == search && *l == list)
+        {
+            self.indices = search.results(rows, list);
+            self.last = Some((search.clone(), list));
+        }
+        &self.indices
+    }
+}
+
+#[derive(Default, Clone, PartialEq)]
 pub(super) struct Search {
     pub query: String,
     pub fields: [String; 6],
     pub expanded: bool,
+    pub days: i64,
 }
 
 impl Search {
@@ -21,11 +41,13 @@ impl Search {
         self.fields.iter().filter(|s| !s.trim().is_empty()).count()
     }
     pub fn clear(&mut self) {
+        self.days = 0;
         self.query.clear();
         self.fields.fill(String::new());
     }
-    pub fn results<'a>(&self, rows: &'a [Entry], list: List) -> Vec<&'a Entry> {
+    pub fn results(&self, rows: &[Entry], list: List) -> Vec<usize> {
         let q = self.query.trim().to_lowercase();
+        let phone = parser::fields::phone_key(&q);
         let filters: Vec<_> = self
             .fields
             .iter()
@@ -34,15 +56,46 @@ impl Search {
             .map(|(value, (_, index))| (index, value.to_lowercase()))
             .collect();
         rows.iter()
-            .filter(|row| {
+            .enumerate()
+            .filter(|(_, row)| {
                 list.includes(row)
-                    && (q.is_empty() || row.matches(&q))
+                    && (list != List::Archived || row.archive_days >= self.days)
+                    && (q.is_empty() || row.matches_search(&q, phone.as_deref()))
                     && filters.iter().all(|(i, query)| {
                         let field = row.profile.values[*i].to_lowercase();
                         query.split_whitespace().all(|term| field.contains(term))
                     })
             })
+            .map(|(i, _)| i)
             .collect()
+    }
+    pub fn retention(&mut self, ui: &mut Ui, r: Rect) {
+        strong(
+            ui.painter(),
+            r.left(),
+            r.center().y,
+            "Time in archive",
+            14.,
+            BODY,
+        );
+        for (i, (days, title)) in [
+            (0, "Any time"),
+            (90, "90+ days"),
+            (180, "180+ days"),
+            (365, "365+ days"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if button(
+                ui,
+                area(r.left() + 133. + i as f32 * 114., r.top(), 105., 34.),
+                title,
+                self.days == days,
+            ) {
+                self.days = days;
+            }
+        }
     }
     pub fn show(&mut self, ui: &mut Ui, r: Rect) -> f32 {
         let p = ui.painter().clone();
@@ -53,7 +106,7 @@ impl Search {
             ui,
             area(r.left(), r.top(), width, 42.),
             &mut self.query,
-            "Search name, contact or profile text",
+            "Search name, contact or profile text    Ctrl+F",
             0,
         );
         let caption = match (self.expanded, n) {
@@ -104,6 +157,9 @@ fn input(ui: &mut Ui, r: Rect, value: &mut String, hint: &str, id: usize) {
             )
             .desired_width(r.width() - 26.),
     );
+    if id == 0 && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, eframe::egui::Key::F)) {
+        resp.request_focus();
+    }
     if resp.has_focus() {
         ui.painter()
             .rect_stroke(resp.rect, 8, Stroke::new(1.5, GREEN), StrokeKind::Inside);

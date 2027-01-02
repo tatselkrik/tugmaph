@@ -355,6 +355,37 @@ mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
     #[test]
+    fn queue_accepts_the_limit_and_rejects_one_more_without_touching_sources() {
+        let root = std::env::temp_dir().join(format!(
+            "tugmaph-limit-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let name = |i: usize| root.join(format!("fictional-{i:03}.txt"));
+        for i in 0..LIMIT {
+            fs::write(name(i), b"Fictional profile").unwrap();
+        }
+        let mut queue = Queue::folder(&root).unwrap();
+        assert_eq!(queue.items.len(), LIMIT);
+        fs::write(name(LIMIT), b"Fictional profile").unwrap();
+        assert!(matches!(Queue::folder(&root),Err(e) if e==TOO_MANY));
+        for i in 0..LIMIT {
+            assert_eq!(queue.items[0].path, name(i));
+            queue.active = true;
+            queue.advance(false);
+        }
+        assert_eq!(queue.skipped, LIMIT);
+        for i in 0..=LIMIT {
+            assert_eq!(fs::read(name(i)).unwrap(), b"Fictional profile");
+            fs::remove_file(name(i)).unwrap();
+        }
+        fs::remove_dir(root).unwrap();
+    }
+    #[test]
     fn headless_batch_review_duplicate_and_skip() {
         let root = std::env::temp_dir().join(format!(
             "tugmaph-batch-{}-{}",

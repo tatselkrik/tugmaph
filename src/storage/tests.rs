@@ -488,3 +488,88 @@ fn migrate_v4_pool_membership_is_durable_and_independent() {
     drop(db);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn interrupted_archive_rolls_back_on_restart() {
+    use std::os::windows::process::CommandExt;
+    const VAR: &str = "TUGMAPH_SYNTHETIC_RESTART";
+    let child = std::env::var(VAR).ok();
+    let nonce = child
+        .as_ref()
+        .map(|v| v.parse::<u128>().unwrap())
+        .unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        });
+    let root = std::env::temp_dir().join(format!("tugmaph-restart-{nonce}"));
+    let path = root.join("fictional.sqlite3");
+    if child.is_some() {
+        std::fs::create_dir(&root).unwrap();
+        let mut db = Store::open(&path).unwrap();
+        let (source, pages, profile) = fixture();
+        let key = db.save(None, &profile, &source, &pages, &mut None).unwrap();
+        db.set_pool(key, true).unwrap();
+        db.0.execute_batch(
+            "PRAGMA synchronous=FULL; BEGIN IMMEDIATE; UPDATE applicants SET archived=1,pooled=0;",
+        )
+        .unwrap();
+        db.0.cache_flush().unwrap();
+        assert!(db.list().unwrap()[0].archived);
+        // Simulate termination without running transaction or connection destructors.
+        std::process::exit(73);
+    }
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "storage::tests::interrupted_archive_rolls_back_on_restart",
+        ])
+        .env(VAR, nonce.to_string())
+        .creation_flags(0x08000000)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(73));
+    let db = Store::open(&path).unwrap();
+    let rows = db.list().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].archived && rows[0].pooled);
+    assert_eq!(db.load(rows[0].key).unwrap().profile, fixture().2);
+    assert_eq!(
+        db.0.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    drop(db);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[cfg(test)]
+impl Store {
+    pub(crate) fn add_fictional_profiles(&mut self, count: usize) {
+        let (source, pages, mut profile) = fixture();
+        let document = protect(source.bytes(), true).unwrap();
+        let evidence = protect(&serde_json::to_vec(&pages).unwrap(), true).unwrap();
+        let tx = self.0.transaction().unwrap();
+        {
+            let mut insert = tx
+                .prepare("INSERT INTO applicants(profile,evidence,document) VALUES(?,?,?)")
+                .unwrap();
+            for index in 0..count {
+                profile.values[0] = format!("Fictional Applicant {index}");
+                profile.values[1] = format!("profile{index}@example.org");
+                profile.values[2].clear();
+                profile.values[6] = if index % 10 == 0 {
+                    "Scheduling and records"
+                } else {
+                    "Inventory"
+                }
+                .into();
+                let data = protect(&serde_json::to_vec(&profile).unwrap(), true).unwrap();
+                insert.execute(params![data, evidence, document]).unwrap();
+            }
+        }
+        tx.commit().unwrap();
+    }
+}

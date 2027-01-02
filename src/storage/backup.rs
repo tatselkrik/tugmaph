@@ -4,7 +4,8 @@ use super::*;
 use rusqlite::{TransactionBehavior, params_from_iter, types::ValueRef};
 use std::{
     fs::File,
-    io::{Read, Write},
+    io::{Read, Seek, Write},
+    os::windows::fs::OpenOptionsExt,
 };
 
 const LEGACY: &[u8] = b"TugmaPH\0backup\x01";
@@ -135,13 +136,26 @@ impl Store {
             return Err(BIG);
         }
         let counts = Backup::verify(&encrypted)?.counts;
-        let mut file =
-            File::create_new(path).map_err(|_| "Choose a new backup name in a writable folder.")?;
-        file.write_all(MAGIC)
-            .and_then(|_| file.write_all(&(encrypted.len() as i64).to_le_bytes()))
-            .and_then(|_| file.write_all(&encrypted))
-            .and_then(|_| file.sync_all())
-            .map_err(|_| "Backup incomplete. Do not use this copy.")?;
+        publish(path, |file| {
+            let len = (encrypted.len() as i64).to_le_bytes();
+            let parts: [&[u8]; 3] = [MAGIC, &len, &encrypted];
+            for part in parts {
+                file.write_all(part)?;
+            }
+            file.sync_all()?;
+            file.rewind()?;
+            let mut buffer = [0u8; 16384];
+            for part in parts {
+                for chunk in part.chunks(buffer.len()) {
+                    let bytes = &mut buffer[..chunk.len()];
+                    file.read_exact(bytes)?;
+                    if bytes != chunk {
+                        return Err(std::io::Error::other("Backup read-back failed"));
+                    }
+                }
+            }
+            Ok(())
+        })?;
         Ok(counts)
     }
     pub fn unused(&self) -> Result<bool> {
@@ -216,6 +230,42 @@ impl Store {
         Ok(counts)
     }
 }
+// Publish only a complete, flushed snapshot. The destination is never opened
+// for writing. A terminated process can leave an encrypted .partial file.
+fn publish(path: &Path, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> Result<()> {
+    use windows::{
+        Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW},
+        core::HSTRING,
+    };
+    const ERR: &str = "Backup not saved. Choose a new name and check folder access and disk space.";
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| ERR)?
+        .as_nanos();
+    let temp = path.with_file_name(format!(".tugmaph-{}-{nonce}.partial", std::process::id()));
+    if !tugmaph::local::allowed(&temp) {
+        return Err(ERR);
+    }
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .create_new(true)
+        .open(&temp)
+        .map_err(|_| ERR)?;
+    let result = write(&mut file);
+    drop(file);
+    let from = HSTRING::from(temp.as_os_str());
+    let to = HSTRING::from(path.as_os_str());
+    // SAFETY: both UTF-16 paths live through this call. Same directory,
+    // no copy fallback and no MOVEFILE_REPLACE_EXISTING flag.
+    if result.is_err() || unsafe { MoveFileExW(&from, &to, MOVEFILE_WRITE_THROUGH) }.is_err() {
+        let _ = std::fs::remove_file(&temp);
+        return Err(ERR);
+    }
+    Ok(())
+}
+
 fn unused(db: &Connection) -> Result<bool> {
     db.query_row("SELECT NOT EXISTS(SELECT 1 FROM sqlite_sequence) AND NOT EXISTS(SELECT 1 FROM applicants) AND NOT EXISTS(SELECT 1 FROM jobs)",[],|r|r.get(0)).map_err(|_|DB)
 }
@@ -310,6 +360,38 @@ mod tests {
         std::fs::write(&path, bytes).unwrap();
         assert!(Backup::read(&path).is_err());
         std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn incomplete_and_competing_backup_writes_never_replace_a_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "tugmaph-publish-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("New copy.tugmabak");
+        assert!(
+            publish(&path, |file| {
+                file.write_all(b"incomplete")?;
+                assert!(!path.exists());
+                Err(std::io::Error::other("simulated write interruption"))
+            })
+            .is_err()
+        );
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        assert!(
+            publish(&path, |file| {
+                std::fs::write(&path, b"first copy")?;
+                file.write_all(b"late copy")
+            })
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"first copy");
+        std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }
     #[test]

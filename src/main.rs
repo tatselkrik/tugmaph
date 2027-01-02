@@ -68,6 +68,7 @@ impl Page {
 struct TugmaPh {
     page: Page,
     collapsed: bool,
+    hidden: bool,
     review: resume::Review,
     directory: directory::Directory,
     hiring: hiring::Hiring,
@@ -151,7 +152,9 @@ fn main() -> eframe::Result {
 
 impl eframe::App for TugmaPh {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
-        self.review.poll(ui.ctx(), &mut self.directory);
+        if !self.hidden && !ui.input(|i| i.key_pressed(Key::F9)) {
+            self.review.poll(ui.ctx(), &mut self.directory);
+        }
         self.draw(ui);
         self.handle_close(ui.ctx());
     }
@@ -191,7 +194,8 @@ impl TugmaPh {
                 "Unsaved changes in these screens will be lost."
             });
             for page in PAGES {
-                if self.editing(page) || (page == Parser && self.review.edited()) {
+                if !self.hidden && (self.editing(page) || (page == Parser && self.review.edited()))
+                {
                     ui.label(RichText::new(page.title()).strong().color(GREEN));
                 }
             }
@@ -213,6 +217,13 @@ impl TugmaPh {
 
     fn draw(&mut self, ui: &mut Ui) {
         let bounds = ui.max_rect();
+        if ui.input(|i| i.key_pressed(Key::F9)) {
+            self.hidden = true;
+        }
+        if self.hidden {
+            self.cover(ui, bounds);
+            return;
+        }
         ui.visuals_mut().selection.bg_fill = MINT;
         ui.visuals_mut().selection.stroke = Stroke::new(1., PINE);
         let compact = bounds.width() < 1040.;
@@ -234,6 +245,10 @@ impl TugmaPh {
             self.last_page = Some(self.page);
         }
         self.topbar(ui, area(x, y, available, 62.), compact);
+        if self.hidden {
+            self.cover(ui, bounds);
+            return;
+        }
 
         let body = area(x, y + 62., available, bounds.height() - 62.);
         let mut content = ui.new_child(
@@ -243,6 +258,9 @@ impl TugmaPh {
                 .layout(Layout::top_down(Align::Min)),
         );
         content.set_clip_rect(body);
+        if available < 700. + 2. * pad {
+            content.style_mut().spacing.scroll = eframe::egui::style::ScrollStyle::solid();
+        }
         let current = self.page;
         ScrollArea::both()
             .id_salt(current)

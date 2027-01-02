@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.8.0-103b34?style=flat-square" alt="Version 0.8.0">
+  <img src="https://img.shields.io/badge/version-0.9.0-103b34?style=flat-square" alt="Version 0.9.0">
   <img src="https://img.shields.io/badge/desktop-Windows%20x64-2474ab?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/status-Preview-08735b?style=flat-square" alt="Preview">
 </p>
@@ -32,7 +32,7 @@ Choose a Windows x64 download from [Releases](https://github.com/tatselkrik/tugm
 
 TugmaPH works entirely offline. It does not check for updates or send records to other apps.
 
-**Before upgrading to 0.8.0**, save and check a protected backup in your current version, then close all copies of TugmaPH. Opening the workspace in 0.8.0 upgrades it for the talent pool. Earlier versions cannot open the upgraded workspace. Keep your original backup for recovery.
+**Before upgrading to 0.9.0**, save and check a protected backup and close all copies of TugmaPH. The workspace format is unchanged from 0.8.0. If you are upgrading from 0.7.0 or earlier, keep your pre-upgrade backup. Those older versions cannot open the upgraded workspace.
 
 **This is a preview.** Try a fictional résumé first. Check every suggestion against the original before making a hiring decision. Keep your own copies of important files.
 
@@ -41,6 +41,15 @@ TugmaPH works entirely offline. It does not check for updates or send records to
 **TugmaPH reads résumés on your Windows computer.** Compare each suggestion with the source, correct the details and choose which profiles to keep. You decide when an applicant moves to the next stage.
 
 Your saved directory starts empty. The screenshots use fictional applicants.
+
+### Privacy and keyboard controls
+
+Press **F9** or select **Hide** to cover the workspace without closing a draft. Choose **Show workspace** to return. Anyone at the computer can reveal it. Press **Win + L** to lock Windows when you step away.
+
+![The hidden workspace with a Show workspace button and a reminder to lock Windows](docs/screenshots/hidden.png)
+
+- Select **Zoom** to cycle through 110%, 125% and 100%. Use **Ctrl + Plus** or **Ctrl + Minus** for smaller adjustments and **Ctrl + 0** to reset. On small windows, scroll to reach more of the page.
+- In the applicant list, press **Ctrl + F** to focus search. Use **Tab** and **Shift + Tab** to move between controls.
 
 ### Explore without changing your records
 
@@ -122,7 +131,11 @@ Tick two or three active applicants and choose **Compare**. Selections stay in p
 
 ### Archive and restore
 
-**Archive** removes a profile from the active list and talent pool. From **Archived**, restore the applicant to **Active** or permanently delete the local record. A restored applicant can be added to the pool again. The original file stays unchanged.
+**Archive** removes a profile from the active list and talent pool. Open **Archived** and choose **90+ days**, **180+ days** or **365+ days** to review records by time in the archive. The count uses Philippine calendar dates. Select **Refresh** to check for changes.
+
+![Archived fictional applicants with date filters and separate Restore and Delete controls](docs/screenshots/archive.png)
+
+Time filters never delete records. **Restore** returns the applicant to **Active**. You can add them to the talent pool again. **Delete** asks for confirmation before permanently removing the local profile, résumé copy and hiring history. The original file and previous backups remain unchanged.
 
 Profiles and résumé copies are protected under your Windows account. Anyone using that account can open them. Record links, dates, pool membership and stage history remain visible in the local database. Keep access to the account and protect your backups. There is no cloud recovery.
 
@@ -162,7 +175,7 @@ View applications from the last 30 or 90 days or choose **All time**. The period
 
 ![Settings with offline résumé processing, Windows OCR and protected backups](docs/screenshots/settings.png)
 
-Choose **Save backup** to keep a protected copy of saved résumés, talent pool membership, archived profiles, jobs and hiring history in a private folder on this PC. The file limit is 128 MiB. **Check backup** verifies a copy and shows its record counts without changing your workspace.
+Choose **Save backup** to keep a protected copy of saved résumés, talent pool membership, archived profiles, jobs and hiring history in a private folder on this PC. TugmaPH checks the written copy before giving it the chosen filename. Existing backups stay untouched. The file limit is 128 MiB. **Check backup** verifies a copy and shows its record counts without changing your workspace.
 
 Backups from earlier versions restore with an empty talent pool. Restoring requires the original Windows account and computer, plus a new, unused workspace. TugmaPH never merges a backup into existing records. Deleting an applicant leaves previously saved backups and reports intact. Manage those copies separately.
 

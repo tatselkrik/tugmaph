@@ -36,6 +36,9 @@ pub struct Directory {
     pub error: Option<&'static str>,
     note: Option<&'static str>,
     loaded: bool,
+    stamp: Option<(i64, i64, String)>,
+    counts: [usize; 3],
+    results: discovery::Results,
 }
 impl Directory {
     pub fn connection(&self) -> Result<&Store, &'static str> {
@@ -58,13 +61,24 @@ impl Directory {
         self.remove = None;
         self.note = None;
         self.error = None;
-        match self.store().and_then(|s| s.list()) {
-            Ok(rows) => self.rows = rows,
+        let stamp = self.store().and_then(|s| s.directory_stamp());
+        if stamp.as_ref().is_ok_and(|s| self.stamp.as_ref() == Some(s)) {
+            return;
+        }
+        self.results = Default::default();
+        self.stamp = None;
+        match stamp.and_then(|version| Ok((version, self.connection()?.list()?))) {
+            Ok((version, rows)) => {
+                self.rows = rows;
+                self.stamp = Some(version);
+            }
             Err(e) => {
                 self.error = Some(e);
                 self.rows.clear();
             }
         }
+        self.counts = [List::Active, List::Pool, List::Archived]
+            .map(|list| self.rows.iter().filter(|a| list.includes(a)).count());
         self.selected
             .retain(|key| self.rows.iter().any(|a| !a.archived && a.key == *key));
         self.comparing &= self.selected.len() >= 2;
@@ -147,7 +161,7 @@ impl Directory {
             (List::Pool, "Talent pool", 128.),
             (List::Archived, "Archived", 116.),
         ] {
-            let n = self.rows.iter().filter(|a| list.includes(a)).count();
+            let n = self.counts[list as usize];
             let b = area(tx, y + 17., width, 36.);
             let resp = shell::link(ui, b, ("list", title), title);
             if resp.clicked() {
@@ -212,10 +226,17 @@ impl Directory {
         ) {
             self.refresh()
         }
-        let extra = self.search.show(ui, area(x + 22., y + 68., w - 44., 42.));
-        let filtered = self.search.active() > 0 || !self.search.query.trim().is_empty();
-        let rows = self.search.results(&self.rows, self.list);
         let archived = self.list == List::Archived;
+        let mut extra = self.search.show(ui, area(x + 22., y + 68., w - 44., 42.));
+        if archived {
+            self.search
+                .retention(ui, area(x + 22., y + 122. + extra, w - 44., 36.));
+            extra += 46.;
+        }
+        let filtered = self.search.active() > 0
+            || !self.search.query.trim().is_empty()
+            || (archived && self.search.days > 0);
+        let rows = self.results.get(&self.search, &self.rows, self.list);
         let header = y + extra;
         let a = x + 22.;
         let city = x + w * 0.39;
@@ -290,7 +311,7 @@ impl Directory {
             .id_salt(("directory", self.list))
             .show_rows(&mut child, 81., rows.len(), |ui, range| {
                 for i in range {
-                    let row = rows[i];
+                    let row = &self.rows[rows[i]];
                     let (b, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 81.), Sense::hover());
                     let p = ui.painter();
@@ -404,7 +425,11 @@ impl Directory {
                         city,
                         cy + 11.,
                         width,
-                        &format!("Updated {}", row.updated),
+                        &format!(
+                            "{} {}",
+                            if archived { "Archived" } else { "Updated" },
+                            row.updated
+                        ),
                         false,
                     );
                     if wide {
@@ -456,7 +481,7 @@ impl Directory {
             self.note.unwrap_or(if self.practice {
                 "Temporary records · discarded when practice ends"
             } else if archived {
-                "Restored profiles return to Active."
+                "Archive age uses Philippine dates. Nothing is deleted automatically."
             } else if self.selected.len() == 3 {
                 "Three selected · Deselect a profile to choose another."
             } else {
@@ -521,6 +546,13 @@ impl Directory {
         }
         self.refresh();
         self.selected = keys;
+        if mode.ends_with("archive") {
+            for &key in &self.selected {
+                self.connection().unwrap().archive(key, true).unwrap();
+            }
+            self.list = List::Archived;
+            self.refresh();
+        }
         if mode.ends_with("compare") {
             self.comparing = true;
         }
