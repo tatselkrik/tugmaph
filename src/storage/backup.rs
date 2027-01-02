@@ -7,7 +7,8 @@ use std::{
     io::{Read, Write},
 };
 
-const MAGIC: &[u8] = b"TugmaPH\0backup\x01";
+const LEGACY: &[u8] = b"TugmaPH\0backup\x01";
+const MAGIC: &[u8] = b"TugmaPH\0backup\x02";
 const MAX: usize = 128 * 1024 * 1024;
 const INVALID: &str = "This backup is incomplete, damaged or incompatible.";
 const BIG: &str = "Backup exceeds 128 MiB. Keep a closed copy of the database instead.";
@@ -18,8 +19,8 @@ const FILE: &str = "Choose a readable .tugmabak file from this computer.";
 const TABLES: [(&str, &str, usize); 5] = [
     (
         "applicants",
-        "id,revision,archived,updated,profile,evidence,document",
-        4,
+        "id,revision,archived,updated,pooled,profile,evidence,document",
+        5,
     ),
     ("jobs", "id,revision,closed,created,details", 4),
     (
@@ -49,12 +50,12 @@ fn validate(table: &str, row: &[ValueRef<'_>]) -> Result<()> {
     let data = |index: usize| protect(row[index].as_blob().map_err(|_| INVALID)?, false);
     match table {
         "applicants" => {
-            let p: Profile = serde_json::from_slice(&data(4)?).map_err(|_| INVALID)?;
-            let pages: Vec<PageData> = serde_json::from_slice(&data(5)?).map_err(|_| INVALID)?;
+            let p: Profile = serde_json::from_slice(&data(5)?).map_err(|_| INVALID)?;
+            let pages: Vec<PageData> = serde_json::from_slice(&data(6)?).map_err(|_| INVALID)?;
             if pages.is_empty() || pages.len() > 8 {
                 return Err(INVALID);
             }
-            Source::from_saved(p.ext, data(6)?).map_err(|_| INVALID)?;
+            Source::from_saved(p.ext, data(7)?).map_err(|_| INVALID)?;
         }
         "jobs" => {
             let job: Opening = serde_json::from_slice(&data(4)?).map_err(|_| INVALID)?;
@@ -90,7 +91,7 @@ impl Store {
         if tx
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .map_err(|_| DB)?
-            != 4
+            != 5
         {
             return Err(INVALID);
         }
@@ -150,7 +151,10 @@ impl Store {
         self.import(&backup.snapshot).map(|_| ())
     }
     fn import(&mut self, snapshot: &[u8]) -> Result<[usize; 5]> {
-        let mut input = snapshot.strip_prefix(MAGIC).ok_or(INVALID)?;
+        let legacy = snapshot.starts_with(LEGACY);
+        let mut input = snapshot
+            .strip_prefix(if legacy { LEGACY } else { MAGIC })
+            .ok_or(INVALID)?;
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -174,8 +178,14 @@ impl Store {
                     return Err(INVALID);
                 }
                 let mut values = vec![ValueRef::Integer(id)];
-                for _ in 1..ints {
-                    values.push(ValueRef::Integer(number(&mut input)?));
+                for column in 1..ints {
+                    // Pre-pool snapshots have four integer columns per applicant.
+                    let value = if legacy && name == "applicants" && column == 4 {
+                        0
+                    } else {
+                        number(&mut input)?
+                    };
+                    values.push(ValueRef::Integer(value));
                 }
                 for _ in ints..count {
                     let len = usize::try_from(number(&mut input)?).map_err(|_| INVALID)?;
@@ -239,16 +249,69 @@ impl Backup {
         if bytes.len() > MAX {
             return Err(BIG);
         }
-        let mut body = bytes.strip_prefix(MAGIC).ok_or(INVALID)?;
+        let magic = if bytes.starts_with(LEGACY) {
+            LEGACY
+        } else {
+            MAGIC
+        };
+        let mut body = bytes.strip_prefix(magic).ok_or(INVALID)?;
         if number(&mut body)? != body.len() as i64 || body.is_empty() {
             return Err(INVALID);
         }
-        Self::verify(body)
+        let verified = Self::verify(body)?;
+        if !verified.snapshot.starts_with(magic) {
+            return Err(INVALID);
+        }
+        Ok(verified)
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn protected_legacy_backup_defaults_to_an_empty_pool() {
+        let (source, pages, profile) = super::super::tests::fixture();
+        let mut snapshot = LEGACY.to_vec();
+        for value in [1i64, 1, 0, 123456] {
+            snapshot.extend(value.to_le_bytes());
+        }
+        for value in [
+            serde_json::to_vec(&profile).unwrap(),
+            serde_json::to_vec(&pages).unwrap(),
+            source.bytes().to_vec(),
+        ] {
+            let blob = protect(&value, true).unwrap();
+            snapshot.extend((blob.len() as i64).to_le_bytes());
+            snapshot.extend(blob);
+        }
+        snapshot.extend([0; 40]);
+        let payload = protect(&snapshot, true).unwrap();
+        let mut bytes = LEGACY.to_vec();
+        bytes.extend((payload.len() as i64).to_le_bytes());
+        bytes.extend(payload);
+        let dir = std::env::temp_dir().join(format!(
+            "tugmaph-legacy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("legacy.tugmabak");
+        std::fs::write(&path, &bytes).unwrap();
+        let backup = Backup::read(&path).unwrap();
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        db.restore(&backup).unwrap();
+        let row = &db.list().unwrap()[0];
+        assert!(!row.pooled);
+        assert_eq!(db.load(row.key).unwrap().profile, profile);
+        bytes[..MAGIC.len()].copy_from_slice(MAGIC);
+        std::fs::write(&path, bytes).unwrap();
+        assert!(Backup::read(&path).is_err());
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
     #[test]
     fn late_failure_rolls_back_and_new_data_blocks_restore() {
         let mut src = Store::open(Path::new(":memory:")).unwrap();

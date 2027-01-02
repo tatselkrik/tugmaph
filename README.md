@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.7.0-103b34?style=flat-square" alt="Version 0.7.0">
+  <img src="https://img.shields.io/badge/version-0.8.0-103b34?style=flat-square" alt="Version 0.8.0">
   <img src="https://img.shields.io/badge/desktop-Windows%20x64-2474ab?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/status-Preview-08735b?style=flat-square" alt="Preview">
 </p>
@@ -30,7 +30,9 @@ Choose a Windows x64 download from [Releases](https://github.com/tatselkrik/tugm
 - **Setup** installs TugmaPH and its reader in a versioned folder under your Windows account. Open the folder when prompted and run `tugmaph.exe`.
 - **Portable ZIP** lets you choose the folder. Extract both files together and run `tugmaph.exe`.
 
-TugmaPH works entirely offline. It does not check for updates or send records to other apps. To upgrade, download a new version manually, back up your records and close the previous version. Both versions use the same local records.
+TugmaPH works entirely offline. It does not check for updates or send records to other apps.
+
+**Before upgrading to 0.8.0**, save and check a protected backup in your current version, then close all copies of TugmaPH. Opening the workspace in 0.8.0 upgrades it for the talent pool. Earlier versions cannot open the upgraded workspace. Keep your original backup for recovery.
 
 **This is a preview.** Try a fictional résumé first. Check every suggestion against the original before making a hiring decision. Keep your own copies of important files.
 
@@ -52,7 +54,7 @@ Use fictional files only. Practice disables report exports and backups. **End pr
 | --- | --- |
 | **Overview** | Check active applicant totals, open roles and applications by stage |
 | **Job openings** | Create and edit jobs, record requirements, close and reopen roles |
-| **Applicants** | Search saved profiles, open their résumés, archive records and restore them |
+| **Applicants** | Filter and compare saved profiles, manage your talent pool and reopen résumés |
 | **Pipeline** | Assign applicants to openings, update stages and review movement history |
 | **Interviews** | Schedule interviews in Philippine time, enter evaluations and track offers |
 | **Résumé parser** | Your file or a fictional two-column résumé beside editable profile suggestions |
@@ -100,9 +102,29 @@ Always check the reading order and contact details. Overlapping text, merged cel
 
 ![Saved fictional applicants with search, active and archived profiles, and résumé formats](docs/screenshots/applicants.png)
 
-Search by name, contact detail, location or skill. Choose **Open** to compare the saved profile with the résumé, then **Save changes** to update it. **Archive** hides a profile from the active list. From **Archived**, restore a record or permanently delete its local copy. The original file stays unchanged.
+Search by name, contact detail or profile text. Choose **Open** to check the saved profile against the résumé, then **Save changes** to update it.
 
-Profiles and résumé copies are protected under your Windows account. Anyone using that account can open them. Record links, dates and stage history remain visible in the local database. Keep access to the account and protect your backups. There is no cloud recovery.
+### Advanced search and talent pool
+
+Select **Filters** to narrow results by skills, work experience, location, education, languages or training. For example, type *Scheduling* under skills and *Bacolod* under location. Each word must appear in its chosen field, in any order. Hiding the filters keeps them active. **Reset** clears both search and filters.
+
+![Talent pool filtered by scheduling skills and a Bacolod location](docs/screenshots/filters.png)
+
+Choose **+ Pool** to keep an active applicant in mind for future openings. **Talent pool** shows just those profiles. Choose **In pool** to remove someone from the pool while keeping their profile active. Neither action creates an application or changes a hiring stage.
+
+### Compare applicants
+
+Tick two or three active applicants and choose **Compare**. Selections stay in place as you change filters. Read the columns in the order you selected them. **Open résumé** lets you check a profile against the source. Use **Back to list** to return and **Clear** to start a new comparison.
+
+![Three fictional applicants with skills, experience, education and training aligned side by side](docs/screenshots/compare.png)
+
+**Not recorded** means the saved field is blank. Ask the applicant if a detail matters. TugmaPH does not score or rank applicants. Long sections are shortened in the comparison. Open the résumé for full details.
+
+### Archive and restore
+
+**Archive** removes a profile from the active list and talent pool. From **Archived**, restore the applicant to **Active** or permanently delete the local record. A restored applicant can be added to the pool again. The original file stays unchanged.
+
+Profiles and résumé copies are protected under your Windows account. Anyone using that account can open them. Record links, dates, pool membership and stage history remain visible in the local database. Keep access to the account and protect your backups. There is no cloud recovery.
 
 ## Hiring pipeline
 
@@ -140,9 +162,9 @@ View applications from the last 30 or 90 days or choose **All time**. The period
 
 ![Settings with offline résumé processing, Windows OCR and protected backups](docs/screenshots/settings.png)
 
-Choose **Save backup** to keep a protected copy of saved résumés, archived profiles, jobs and hiring history in a private folder on this PC. The file limit is 128 MiB. **Check backup** verifies a copy and shows its record counts without changing your workspace.
+Choose **Save backup** to keep a protected copy of saved résumés, talent pool membership, archived profiles, jobs and hiring history in a private folder on this PC. The file limit is 128 MiB. **Check backup** verifies a copy and shows its record counts without changing your workspace.
 
-Restoring requires the original Windows account and computer, plus a new, unused workspace. TugmaPH never merges a backup into existing records. Deleting an applicant leaves previously saved backups and reports intact. Manage those copies separately.
+Backups from earlier versions restore with an empty talent pool. Restoring requires the original Windows account and computer, plus a new, unused workspace. TugmaPH never merges a backup into existing records. Deleting an applicant leaves previously saved backups and reports intact. Manage those copies separately.
 
 ## Roadmap
 

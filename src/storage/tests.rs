@@ -52,6 +52,7 @@ fn protected_backup_round_trip_with_archives_history_and_conflicts() {
         .save(None, &profile, &source, &pages, &mut pending)
         .unwrap();
     let other = db.apply(j, another.id).unwrap();
+    db.set_pool(another, true).unwrap();
     db.archive(k, true).unwrap();
     assert_eq!(db.backup(&path).unwrap(), [2, 1, 2, 3, 2]);
     let bytes = std::fs::read(&path).unwrap();
@@ -72,6 +73,13 @@ fn protected_backup_round_trip_with_archives_history_and_conflicts() {
     let recovered = Store::open(&db_path).unwrap();
     assert_eq!(recovered.jobs().unwrap()[0].details, job);
     assert_eq!(recovered.list().unwrap().len(), 2);
+    assert!(
+        recovered
+            .list()
+            .unwrap()
+            .iter()
+            .any(|r| r.key == another && r.pooled)
+    );
     assert!(recovered.records().unwrap().is_empty());
     assert!(recovered.checks(other).unwrap().is_none());
     let archived = recovered
@@ -199,6 +207,8 @@ fn review_is_human_recorded_versioned_and_never_moves_stages() {
     }
     assert!(db.checks(id).unwrap().is_none());
     db.save_checks(a, &review).unwrap();
+    db.set_pool(key, true).unwrap();
+    assert_eq!(db.list().unwrap()[0].key, key);
     assert_eq!(db.checks(id).unwrap().unwrap().results, [1, 2]);
     assert!(db.save_checks(a, &review).is_err());
     assert_eq!(db.history(id).unwrap().len(), 1);
@@ -278,7 +288,7 @@ fn migrate_v1_and_manage_applications() {
     std::fs::remove_file(path).unwrap();
 }
 use crate::parser::fields::suggest;
-fn fixture() -> (Source, Vec<PageData>, Profile) {
+pub(super) fn fixture() -> (Source, Vec<PageData>, Profile) {
     let text = "Luz Gomez\nluz@example.org\n09171234567\nIloilo City\nSkills\nPayroll";
     let source = Source::from_saved("txt".into(), text.as_bytes().to_vec()).unwrap();
     let pages = vec![PageData {
@@ -426,4 +436,55 @@ fn duplicate_approval_tracks_edits_archives_and_every_matching_record() {
         db.save(None, &a, &source, &pages, &mut pending),
         Err(DUPLICATE)
     );
+}
+
+#[test]
+fn migrate_v4_pool_membership_is_durable_and_independent() {
+    let path = std::env::temp_dir().join(format!(
+        "tugmaph-pool-{}-{}.sqlite3",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut old = Store(Connection::open(&path).unwrap());
+    for sql in [
+        include_str!("schema.sql"),
+        include_str!("hiring.sql"),
+        include_str!("checks.sql"),
+        include_str!("meetings.sql"),
+    ] {
+        old.0.execute_batch(sql).unwrap();
+    }
+    let (source, pages, mut profile) = fixture();
+    let key = old
+        .save(None, &profile, &source, &pages, &mut None)
+        .unwrap();
+    drop(old);
+    let mut db = Store::open(&path).unwrap();
+    assert!(!db.list().unwrap()[0].pooled);
+    db.set_pool(key, true).unwrap();
+    assert!(db.set_pool(key, true).is_err());
+    profile.values[6].push_str("\nScheduling");
+    let edited = db
+        .save(Some(key), &profile, &source, &pages, &mut None)
+        .unwrap();
+    assert!(db.set_pool(key, false).is_err());
+    drop(db);
+    let db = Store::open(&path).unwrap();
+    assert!(db.list().unwrap()[0].pooled);
+    assert_eq!(db.load(edited).unwrap().profile, profile);
+    db.archive(edited, true).unwrap();
+    let archived = &db.list().unwrap()[0];
+    assert!(archived.archived && !archived.pooled);
+    assert!(db.set_pool(archived.key, true).is_err());
+    db.archive(archived.key, false).unwrap();
+    let active = &db.list().unwrap()[0];
+    assert!(!active.archived && !active.pooled);
+    db.set_pool(active.key, true).unwrap();
+    db.set_pool(active.key, false).unwrap();
+    assert_eq!(db.load(active.key).unwrap().source.bytes(), source.bytes());
+    drop(db);
+    std::fs::remove_file(path).unwrap();
 }

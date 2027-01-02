@@ -7,6 +7,10 @@ fn release_frames() {
     for (page, mode) in [
         (Overview, "overview"),
         (Applicants, "applicants"),
+        (Applicants, "filters"),
+        (Applicants, "compare"),
+        (Applicants, "compact-filters"),
+        (Applicants, "compact-compare"),
         (Parser, "resume"),
         (Parser, "duplicate"),
         (Parser, "compact-duplicate"),
@@ -41,6 +45,9 @@ fn release_frames() {
             app.hiring
                 .preview(&mut app.directory, mode.ends_with("screening"));
             app.schedule.preview(&mut app.directory);
+            if page == Applicants {
+                app.directory.preview_directory(mode);
+            }
             if mode.ends_with("duplicate") {
                 app.review.preview_duplicate(&ctx, &mut app.directory);
             }

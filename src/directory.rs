@@ -4,13 +4,34 @@ use super::{
     *,
 };
 
+mod discovery;
+#[cfg(test)]
+mod tests;
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+enum List {
+    #[default]
+    Active,
+    Pool,
+    Archived,
+}
+impl List {
+    fn includes(self, row: &Entry) -> bool {
+        match self {
+            Self::Active => !row.archived,
+            Self::Pool => !row.archived && row.pooled,
+            Self::Archived => row.archived,
+        }
+    }
+}
 #[derive(Default)]
 pub struct Directory {
     db: Option<Store>,
     pub practice: bool,
     pub rows: Vec<Entry>,
-    query: String,
-    archived: bool,
+    search: discovery::Search,
+    list: List,
+    selected: Vec<Key>,
+    comparing: bool,
     remove: Option<Key>,
     pub error: Option<&'static str>,
     note: Option<&'static str>,
@@ -44,15 +65,19 @@ impl Directory {
                 self.rows.clear();
             }
         }
+        self.selected
+            .retain(|key| self.rows.iter().any(|a| !a.archived && a.key == *key));
+        self.comparing &= self.selected.len() >= 2;
     }
     pub fn saved(&mut self) {
-        self.archived = false;
-        self.query.clear();
+        self.list = List::Active;
+        self.search = Default::default();
+        self.comparing = false;
         self.refresh();
         self.note = Some("Applicant saved");
     }
     fn change(&mut self, key: Key, remove: bool) {
-        let archived = !self.archived;
+        let archived = self.list != List::Archived;
         let result = self.store().and_then(|db| {
             if remove {
                 db.remove(key)
@@ -66,7 +91,7 @@ impl Directory {
                 self.note = Some(if remove {
                     "Profile deleted"
                 } else if archived {
-                    "Profile archived"
+                    "Profile archived · Removed from active lists"
                 } else {
                     "Profile restored"
                 })
@@ -112,37 +137,72 @@ impl Directory {
             }
             return None;
         }
-        let top = area(x, y, w, 634.);
-        panel(&p, top);
-        let active = self.rows.iter().filter(|a| !a.archived).count();
-        let mut tx = x + 23.;
-        for (archived, title, n) in [
-            (false, "Active", active),
-            (true, "Archived", self.rows.len() - active),
+        if self.comparing {
+            return self.comparison(ui, r, review.busy());
+        }
+        panel(&p, area(x, y, w, 634.));
+        let mut tx = x + 16.;
+        for (list, title, width) in [
+            (List::Active, "Active", 94.),
+            (List::Pool, "Talent pool", 128.),
+            (List::Archived, "Archived", 116.),
         ] {
-            let name = format!("{title}   {n}");
-            let b = area(tx, y + 17., if archived { 128. } else { 112. }, 36.);
-            let resp = shell::link(ui, b, ("filter", archived), title);
+            let n = self.rows.iter().filter(|a| list.includes(a)).count();
+            let b = area(tx, y + 17., width, 36.);
+            let resp = shell::link(ui, b, ("list", title), title);
             if resp.clicked() {
-                self.archived = archived;
-                self.note = None
+                self.list = list;
+                self.note = None;
             }
-            let selected = archived == self.archived;
+            let selected = list == self.list;
             if selected || resp.hovered() {
-                fill(&p, b, 9, if selected { TEAL.1 } else { BG })
+                fill(&p, b, 9, if selected { TEAL.1 } else { BG });
             }
             mid(
                 &p,
                 b.center().x,
                 b.center().y,
-                &name,
+                &format!("{title}   {n}"),
                 14.,
                 if selected { GREEN } else { DIM },
             );
-            tx += b.width() + 6.;
+            tx += width + 4.;
         }
-        if let Some(s) = self.note {
-            pill(&p, r.right() - 262., y + 35., s, TEAL)
+        let n = self.selected.len();
+        if n > 0
+            && button(
+                ui,
+                area(r.right() - 300., y + 18., 60., 34.),
+                "Clear",
+                false,
+            )
+        {
+            self.selected.clear();
+            self.note = None;
+        }
+        let b = area(r.right() - 232., y + 18., 116., 34.);
+        if n >= 2 {
+            if button(ui, b, &format!("Compare · {n}"), true) {
+                self.refresh();
+                if self.selected.len() == n {
+                    self.comparing = true;
+                } else {
+                    self.note = Some("Selection changed · Check the remaining applicants.");
+                }
+                return None;
+            }
+        } else {
+            fill(&p, b, 8, BG);
+            mid(
+                &p,
+                b.center().x,
+                b.center().y,
+                &format!("Compare · {n}"),
+                13.,
+                DIM,
+            );
+            ui.interact(b, ui.scope_id().with("comparison-help"), Sense::hover())
+                .on_hover_text("Select two or three active applicants to compare.");
         }
         if button(
             ui,
@@ -152,62 +212,54 @@ impl Directory {
         ) {
             self.refresh()
         }
-        let rect = area(x + 22., y + 68., w - 44., 42.);
-        let search = ui.place(
-            rect,
-            TextEdit::singleline(&mut self.query)
-                .id_salt("directory-query")
-                .hint_text("Search by name, contact, location or skill")
-                .font(font(15., "regular"))
-                .text_color(INK)
-                .char_limit(160)
-                .frame(
-                    Frame::new()
-                        .inner_margin(Margin::symmetric(14, 10))
-                        .corner_radius(9)
-                        .fill(BG)
-                        .stroke(Stroke::new(1., EDGE)),
-                )
-                .desired_width(rect.width() - 30.),
-        );
-        if search.has_focus() {
-            p.rect_stroke(search.rect, 9, Stroke::new(1.5, GREEN), StrokeKind::Inside);
-        }
-        let q = self.query.trim().to_lowercase();
-        let rows: Vec<_> = self
-            .rows
-            .iter()
-            .filter(|row| row.archived == self.archived && row.matches(&q))
-            .collect();
+        let extra = self.search.show(ui, area(x + 22., y + 68., w - 44., 42.));
+        let filtered = self.search.active() > 0 || !self.search.query.trim().is_empty();
+        let rows = self.search.results(&self.rows, self.list);
+        let archived = self.list == List::Archived;
+        let header = y + extra;
         let a = x + 22.;
-        let city = x + w * 0.375;
-        let format = x + w * 0.60;
+        let city = x + w * 0.39;
+        let format = x + w * 0.61;
         let actions = r.right() - 194.;
-        let wide = w >= 872.;
-        fill(&p, area(x + 1., y + 128., w - 2., 40.), 0, BG);
-        strong(&p, a, y + 148., "Applicant", 13., DIM);
-        strong(&p, city, y + 148., "Location", 13., DIM);
+        let wide = w >= 960.;
+        let action_start = if archived { actions } else { actions - 82. };
+        fill(&p, area(x + 1., header + 128., w - 2., 40.), 0, BG);
+        strong(
+            &p,
+            a + if archived { 0. } else { 34. },
+            header + 148.,
+            "Applicant",
+            13.,
+            DIM,
+        );
+        strong(&p, city, header + 148., "Location", 13., DIM);
         if wide {
-            strong(&p, format, y + 148., "Résumé", 13., DIM);
+            strong(&p, format, header + 148., "Résumé", 13., DIM);
         }
-        strong(&p, actions + 12., y + 148., "Actions", 13., DIM);
+        strong(&p, action_start + 12., header + 148., "Actions", 13., DIM);
+        let message_y = y + extra * 0.5;
         if let Some(message) = self.error {
-            mid(&p, r.center().x, y + 285., message, 14., ROSE.0);
+            mid(&p, r.center().x, message_y + 285., message, 14., ROSE.0);
             return None;
         }
         if rows.is_empty() {
             let cx = r.center().x;
-            dot(&p, cx, y + 298., 35., TEAL.1);
-            icon(&p, Icon::People, cx, y + 298., 32., GREEN);
-            let (headline, details) = if !q.is_empty() {
+            dot(&p, cx, message_y + 298., 35., TEAL.1);
+            icon(&p, Icon::People, cx, message_y + 298., 32., GREEN);
+            let (headline, details) = if filtered {
                 (
                     "No matching applicants",
                     "Try a shorter search or switch lists.",
                 )
-            } else if self.archived {
+            } else if archived {
                 (
                     "No archived profiles",
                     "Archived applicants can be restored here.",
+                )
+            } else if self.list == List::Pool {
+                (
+                    "Your talent pool is empty",
+                    "Choose + Pool on an active applicant to keep them here for later openings.",
                 )
             } else {
                 (
@@ -215,26 +267,27 @@ impl Directory {
                     "Import a résumé, review the details and choose Save applicant.",
                 )
             };
-            mid(&p, cx, y + 371., headline, 21., INK);
-            mid(&p, cx, y + 409., details, 15., DIM);
-            if !q.is_empty()
+            mid(&p, cx, message_y + 371., headline, 21., INK);
+            mid(&p, cx, message_y + 409., details, 15., DIM);
+            if filtered
                 && button(
                     ui,
-                    area(cx - 66., y + 450., 132., 38.),
+                    area(cx - 66., message_y + 450., 132., 38.),
                     "Clear search",
                     false,
                 )
             {
-                self.query.clear()
+                self.search.clear()
             }
             return None;
         }
         let mut open = None;
         let mut change = None;
-        let mut child = pane(ui, area(x + 1., y + 168., w - 2., 409.));
+        let mut pool = None;
+        let mut child = pane(ui, area(x + 1., header + 168., w - 2., 409. - extra));
         child.spacing_mut().item_spacing.y = 0.;
         ScrollArea::vertical()
-            .id_salt(("directory", self.archived))
+            .id_salt(("directory", self.list))
             .show_rows(&mut child, 81., rows.len(), |ui, range| {
                 for i in range {
                     let row = rows[i];
@@ -243,11 +296,84 @@ impl Directory {
                     let p = ui.painter();
                     let v = &row.profile.values;
                     let cy = b.center().y;
-                    let initials: String = v[0]
-                        .split_whitespace()
-                        .take(2)
-                        .filter_map(|s| s.chars().next())
-                        .collect();
+                    let initials = discovery::initials(&v[0]);
+                    if !archived {
+                        let checked = self.selected.contains(&row.key);
+                        let rect = area(a - 5., cy - 17., 30., 34.);
+                        let resp = shell::link(
+                            ui,
+                            rect,
+                            ("compare", row.key.id),
+                            if checked {
+                                "Deselect applicant"
+                            } else {
+                                "Select for comparison"
+                            },
+                        );
+                        let selectable = checked || self.selected.len() < 3;
+                        let box_rect = Rect::from_center_size(rect.center(), vec2(19., 19.));
+                        p.rect(
+                            box_rect,
+                            5,
+                            if checked { GREEN } else { PAPER },
+                            Stroke::new(
+                                1.4,
+                                if checked || resp.hovered() {
+                                    GREEN
+                                } else if selectable {
+                                    DIM
+                                } else {
+                                    EDGE
+                                },
+                            ),
+                            StrokeKind::Inside,
+                        );
+                        if checked {
+                            let c = rect.center();
+                            p.add(epaint::Shape::line(
+                                vec![c + vec2(-5., 0.), c + vec2(-1., 4.), c + vec2(5., -4.)],
+                                Stroke::new(2., PAPER),
+                            ));
+                        }
+                        if resp.clicked() && selectable {
+                            self.note = None;
+                            if checked {
+                                self.selected.retain(|k| k != &row.key);
+                            } else {
+                                self.selected.push(row.key);
+                            }
+                        }
+                        resp.on_hover_text(if !selectable {
+                            "Compare up to three applicants."
+                        } else if checked {
+                            "Remove from comparison"
+                        } else {
+                            "Select for comparison"
+                        });
+                        let b = area(action_start, cy - 17., 76., 34.);
+                        let caption = if row.pooled { "In pool" } else { "+ Pool" };
+                        let pool_btn = shell::link(ui, b, ("pool", row.key.id), caption);
+                        if pool_btn.hovered() || row.pooled {
+                            fill(p, b, 8, if row.pooled { BLUE.1 } else { BG });
+                        }
+                        mid(
+                            p,
+                            b.center().x,
+                            cy,
+                            caption,
+                            13.5,
+                            if row.pooled { BLUE.0 } else { GREEN },
+                        );
+                        if pool_btn.clicked() {
+                            pool = Some((row.key, !row.pooled));
+                        }
+                        pool_btn.on_hover_text(if row.pooled {
+                            "Remove from talent pool. Keep this profile active."
+                        } else {
+                            "Add to talent pool for future openings."
+                        });
+                    }
+                    let a = a + if archived { 0. } else { 34. };
                     avatar(
                         p,
                         a + 17.,
@@ -264,7 +390,7 @@ impl Directory {
                         "No contact details"
                     };
                     cell(p, a + 46., cy + 11., city - a - 62., detail, false);
-                    let width = if wide { format } else { actions } - city - 12.;
+                    let width = if wide { format } else { action_start } - city - 12.;
                     cell(
                         p,
                         city,
@@ -292,8 +418,8 @@ impl Directory {
                             BODY,
                         );
                     }
-                    rule(p, a, b.bottom() - 1., w - 44.);
-                    for (j, text) in if self.archived {
+                    rule(p, x + 22., b.bottom() - 1., w - 44.);
+                    for (j, text) in if archived {
                         ["Restore", "Delete"]
                     } else {
                         ["Open", "Archive"]
@@ -327,11 +453,15 @@ impl Directory {
             &p,
             a + 30.,
             y + 605.,
-            if self.practice {
+            self.note.unwrap_or(if self.practice {
                 "Temporary records · discarded when practice ends"
+            } else if archived {
+                "Restored profiles return to Active."
+            } else if self.selected.len() == 3 {
+                "Three selected · Deselect a profile to choose another."
             } else {
-                "Saved locally under this Windows account"
-            },
+                "Select two or three applicants to compare."
+            }),
             13.,
             DIM,
         );
@@ -343,6 +473,20 @@ impl Directory {
             13.,
             DIM,
         );
+        if let Some((key, member)) = pool {
+            let result = self.store().and_then(|s| s.set_pool(key, member));
+            self.refresh();
+            match result {
+                Ok(()) => {
+                    self.note = Some(if member {
+                        "Added to talent pool"
+                    } else {
+                        "Removed from pool · Profile remains active"
+                    })
+                }
+                Err(e) => self.error = Some(e),
+            }
+        }
         if let Some(k) = change {
             self.change(k, false)
         }
@@ -358,5 +502,33 @@ pub fn cell(p: &Painter, x: f32, y: f32, width: f32, s: &str, bold: bool) {
         strong(&clipped, x, y, s, 14.5, INK)
     } else {
         label(&clipped, x, y, s, 13., DIM)
+    }
+}
+
+#[cfg(all(test, feature = "preview"))]
+impl Directory {
+    pub fn preview_directory(&mut self, mode: &str) {
+        self.refresh();
+        let keys: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|a| a.profile.values[6].contains("Scheduling"))
+            .map(|a| a.key)
+            .collect();
+        assert_eq!(keys.len(), 3);
+        for &key in &keys {
+            self.store().unwrap().set_pool(key, true).unwrap();
+        }
+        self.refresh();
+        self.selected = keys;
+        if mode.ends_with("compare") {
+            self.comparing = true;
+        }
+        if mode.ends_with("filters") {
+            self.list = List::Pool;
+            self.search.expanded = true;
+            self.search.fields[0] = "Scheduling".into();
+            self.search.fields[2] = "Bacolod".into();
+        }
     }
 }

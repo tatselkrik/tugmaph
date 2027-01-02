@@ -110,6 +110,7 @@ pub struct Entry {
     pub key: Key,
     pub profile: Profile,
     pub archived: bool,
+    pub pooled: bool,
     pub updated: String,
     search: String,
 }
@@ -158,6 +159,7 @@ impl Store {
             include_str!("storage/hiring.sql"),
             include_str!("storage/checks.sql"),
             include_str!("storage/meetings.sql"),
+            include_str!("storage/pool.sql"),
         ];
         if !(0..=scripts.len() as i64).contains(&version) {
             return Err("This database needs a newer version of TugmaPH.");
@@ -169,7 +171,7 @@ impl Store {
         Ok(Self(db))
     }
     pub fn list(&self) -> Result<Vec<Entry>> {
-        let mut stmt=self.0.prepare("SELECT id,revision,archived,date(updated,'unixepoch','+8 hours'),profile FROM applicants ORDER BY updated DESC,id DESC").map_err(|_|DB)?;
+        let mut stmt=self.0.prepare("SELECT id,revision,archived,date(updated,'unixepoch','+8 hours'),profile,pooled FROM applicants ORDER BY updated DESC,id DESC").map_err(|_|DB)?;
         let mut rows = stmt.query([]).map_err(|_| DB)?;
         let mut entries = vec![];
         while let Some(row) = rows.next().map_err(|_| DB)? {
@@ -188,6 +190,7 @@ impl Store {
                 },
                 archived: row.get(2).map_err(|_| DB)?,
                 updated: row.get(3).map_err(|_| DB)?,
+                pooled: row.get(5).map_err(|_| DB)?,
                 profile,
                 search,
             });
@@ -270,8 +273,20 @@ impl Store {
         tx.commit().map_err(|_| DB)?;
         Ok(saved)
     }
+    // Membership is independent of the reviewed résumé and hiring history.
+    pub fn set_pool(&self, key: Key, member: bool) -> Result<()> {
+        let n = self.0.execute(
+            "UPDATE applicants SET pooled=?1 WHERE id=?2 AND revision=?3 AND archived=0 AND pooled<>?1",
+            params![member, key.id, key.revision],
+        ).map_err(|_| DB)?;
+        if n == 1 {
+            Ok(())
+        } else {
+            Err("This applicant changed. Refresh and check the talent pool.")
+        }
+    }
     pub fn archive(&self, k: Key, archived: bool) -> Result<()> {
-        let n=self.0.execute("UPDATE applicants SET archived=?1,revision=revision+1,updated=unixepoch() WHERE id=?2 AND revision=?3 AND archived<>?1",params![archived,k.id,k.revision]).map_err(|_|DB)?;
+        let n=self.0.execute("UPDATE applicants SET archived=?1,pooled=0,revision=revision+1,updated=unixepoch() WHERE id=?2 AND revision=?3 AND archived<>?1",params![archived,k.id,k.revision]).map_err(|_|DB)?;
         if n == 1 { Ok(()) } else { Err(CONFLICT) }
     }
     pub fn remove(&self, k: Key) -> Result<()> {

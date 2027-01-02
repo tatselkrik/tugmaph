@@ -165,8 +165,20 @@ impl Review {
     pub fn preview(&mut self, dir: &mut Directory, page: Page) {
         // Screenshot builds use an isolated in-memory directory and fictional inputs.
         for person in samples::PEOPLE[1..].iter().rev() {
+            let details = match person.name {
+                "Andrea Tan" => {
+                    "Skills\nScheduling\nExcel\nPayroll support\nExperience\nOffice Assistant • 2023–2026\nCoordinated interviews and prepared monthly payroll reports.\nEducation\nBS Business Administration\nTraining\nExcel for reporting\nLanguages\nEnglish, Hiligaynon"
+                }
+                "Nina Cruz" => {
+                    "Skills\nRecords management\nScheduling\nGoogle Sheets\nExperience\nRecords Clerk • 2022–2025\nMaintained personnel files and training calendars.\nEducation\nBS Office Administration\nTraining\nRecords management\nLanguages\nEnglish, Filipino"
+                }
+                "Rina Santos" => {
+                    "Skills\nScheduling\nInventory control\nExcel\nExperience\nAdmin Associate • 2021–2026\nManaged purchase orders and shift schedules.\nEducation\nBS Management\nTraining\nInventory basics\nLanguages\nEnglish, Hiligaynon"
+                }
+                _ => "Skills\nCustomer support",
+            };
             let text = format!(
-                "{}\n{}@example.org\n{}\nSkills\nCustomer support",
+                "{}\n{}@example.org\n{}\n{details}",
                 person.name,
                 person
                     .name

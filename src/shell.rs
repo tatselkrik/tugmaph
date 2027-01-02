@@ -276,7 +276,7 @@ impl TugmaPh {
             ),
             Applicants => (
                 "Applicants",
-                "Search saved profiles and reopen their résumés.",
+                "Find applicants, compare profiles and build your talent pool.",
                 Icon::Upload,
                 "Import résumé",
             ),
